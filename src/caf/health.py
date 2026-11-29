@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .config import get_settings
-from .core import LLM, RunContext, agents_in_registration_order, expected_agent_ids, get_agent, missing_agents, new_run_id
+from .core import LLM, RunContext, agents_in_registration_order, expected_agent_ids, get_agent, missing_agents, new_run_id, telemetry
 
 LIVE = {"ok", "degraded", "needs_approval"}
 
@@ -100,6 +100,7 @@ def summary() -> dict[str, Any]:
         "service": "coforge-agentic-framework",
         "version": __import__("caf").__version__,
         "protocols": protocols(),
+        "telemetry": telemetry.describe(),   # whether runs are sent as OpenTelemetry traces, and where (no key, no path)
         "llm": LLM(settings.llm).describe(),
         "agents_expected": len(expected_agent_ids()),
         "agents_registered": len(registered),

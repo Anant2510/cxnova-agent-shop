@@ -203,6 +203,9 @@ class RunContext:
         settings = settings or get_settings()
         run_id = validate_run_id(run_id or new_run_id())  # run ids name folders under runs/
         tracer = Tracer(run_id, settings.runs_dir / run_id / "trace.jsonl")
+        from . import telemetry
+
+        trace = telemetry.attach(tracer, run_id, options)   # the run as an OpenTelemetry trace, when an endpoint is set (None otherwise)
         if llm is None:
             llm = LLM(settings.llm, tracer=tracer)
             cap = settings.llm.run_cap()
@@ -213,6 +216,7 @@ class RunContext:
         if llm.tracer is None:
             llm.tracer = tracer
         hub = ConnectorHub(settings, llm=llm)
+        hub.trace = trace   # what leaves for an outside agent or tool carries the run's trace on
         return cls(
             run_id=run_id,
             settings=settings,

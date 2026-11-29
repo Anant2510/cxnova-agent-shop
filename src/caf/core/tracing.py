@@ -20,6 +20,7 @@ class Tracer:
         self.run_id = run_id
         self.sink = sink
         self.events: list[dict[str, Any]] = []
+        self.preface: dict[str, Any] | None = None   # an event recorded once, before the run's first (a run that records nothing leaves nothing)
         self._lock = threading.Lock()
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
 
@@ -27,6 +28,11 @@ class Tracer:
         self._listeners.append(fn)
 
     def event(self, kind: str, **data: Any) -> dict[str, Any]:
+        if self.preface is not None:
+            with self._lock:
+                first, self.preface = self.preface, None
+            if first:
+                self.event(str(first.get("kind")), **{k: v for k, v in first.items() if k != "kind"})
         evt = {"ts": _now(), "run_id": self.run_id, "kind": kind, **data}
         with self._lock:
             self.events.append(evt)

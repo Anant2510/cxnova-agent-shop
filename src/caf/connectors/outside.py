@@ -89,6 +89,9 @@ class _Outside(ExternalProvider):
                 headers[header] = f"Bearer {token}" if bearer else str(token)
             client = http_client(self, headers=headers, timeout=float(self.config.get("timeout_s") or 60))
             client.follow_redirects = False    # a credential goes to the address it was given for, not to where that address points
+            trace = getattr(self.hub, "trace", None)
+            if trace is not None:   # the run is sent as a trace: the other side's spans can join it (W3C trace context)
+                client.event_hooks.setdefault("request", []).append(lambda request: request.headers.__setitem__("traceparent", trace.traceparent()))
             clients[cfg["name"]] = client
         return clients[cfg["name"]]
 
@@ -174,7 +177,9 @@ class McpTools(_Outside, Tools):
         if cfg["name"] not in sessions:
             from .. import __version__
 
-            sessions[cfg["name"]] = Mcp(self._client(cfg), str(cfg["url"]), client={"name": "cxnova-agent-orchestration-layer", "version": __version__})
+            trace = getattr(self.hub, "trace", None)
+            sessions[cfg["name"]] = Mcp(self._client(cfg), str(cfg["url"]), client={"name": "cxnova-agent-orchestration-layer", "version": __version__},
+                                        traceparent=trace.traceparent if trace is not None else None)
         return sessions[cfg["name"]], cfg
 
     def list_tools(self, server: str | None = None) -> list[dict[str, Any]]:

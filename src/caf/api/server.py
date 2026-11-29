@@ -40,7 +40,7 @@ from .. import __version__
 from ..config import get_settings
 from ..connectors import ConnectorHub
 from ..config import as_bool
-from ..core import LLM, RunContext, catalog, get_agent
+from ..core import LLM, RunContext, catalog, get_agent, telemetry
 from ..core.security import PolicyError, service_settings, validate_run_id
 from ..branding import PRODUCT
 from ..health import liveness, summary
@@ -179,9 +179,13 @@ class ApiAuth:
         tok_r = shop_context.current_role.set(role)
         tok_u = shop_context.current_user.set(user)
         tok_a = shop_context.current_actor.set({"actor": actor or role, "ip": client})
+        # the trace the caller is in (W3C `traceparent`): a run this request starts goes on in it (caf.core.telemetry)
+        seen = next((v for k, v in scope.get("headers") or [] if k == b"traceparent"), b"")
+        tok_t = telemetry.incoming.set(seen.decode("latin-1") or None)
         try:
             await self.app(scope, receive, send)
         finally:
+            telemetry.incoming.reset(tok_t)
             shop_context.current_customer.reset(tok_c)
             shop_context.current_role.reset(tok_r)
             shop_context.current_user.reset(tok_u)

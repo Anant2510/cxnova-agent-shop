@@ -75,6 +75,9 @@ function Show-Status {
       $card = if ($h.identity.card_signing) { "agent card signed ($($h.identity.card_signing))" } else { "agent card not signed (set CAF_SECRET_KEY)" }
       "sign-in: $sso; $card"
     }
+    if ($h.telemetry) {
+      if ($h.telemetry.traces) { "traces: sent to $($h.telemetry.to) as service $($h.telemetry.service)" } else { "traces: not sent (OTEL_EXPORTER_OTLP_ENDPOINT is not set)" }
+    }
   }
   catch { "health: not answering on port $Port yet (give it 20 seconds after a start, then check logs\service.log)" }
 }

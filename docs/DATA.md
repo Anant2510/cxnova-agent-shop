@@ -30,7 +30,9 @@ caf data backup D:\backups                      # a consistent copy, safe to tak
 
 Not on this server, and so not reached by anything here: what a **model provider** keeps of the prompts it was sent
 (its contract decides: ask for zero retention), what an agent wrote into a **customer's own systems** after an
-approval, a **backup** taken earlier, and an **export** that was handed to somebody.
+approval, a **backup** taken earlier, and an **export** that was handed to somebody. When runs are sent as
+OpenTelemetry traces ([TELEMETRY.md](TELEMETRY.md)), your **observability tool** holds each run's names, counts and
+timings under the account's id, with no content: erasing an account here does not remove them there.
 
 ## Retention
 

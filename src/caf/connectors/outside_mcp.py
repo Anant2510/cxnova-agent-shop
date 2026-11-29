@@ -128,8 +128,9 @@ class Mcp:
     """One MCP server, as `http` (an httpx.Client that already carries the credential and decides where it may go)
     reaches it at `url`."""
 
-    def __init__(self, http: Any, url: str, *, client: dict[str, str] | None = None):
+    def __init__(self, http: Any, url: str, *, client: dict[str, str] | None = None, traceparent: Any = None):
         self.http, self.url = http, url
+        self.traceparent = traceparent       # a function giving the W3C trace context to carry in `_meta`, when the run is traced
         self.client = client or {"name": "cxnova-agent-orchestration-layer", "version": "1"}
         self.era: str | None = None          # modern | legacy, once connect() has found out
         self.version: str | None = None
@@ -161,6 +162,8 @@ class Mcp:
         if modern:
             params["_meta"] = {**(params.get("_meta") or {}), META + "protocolVersion": MODERN, META + "clientInfo": self.client,
                                META + "clientCapabilities": {}}
+            if self.traceparent is not None:   # the revision's own convention for carrying a trace on
+                params["_meta"]["traceparent"] = self.traceparent()
         body: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if params or not notify:
             body["params"] = params

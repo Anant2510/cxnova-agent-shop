@@ -771,6 +771,8 @@
     if (k === "orchestrator.end") return [e.status === "failed" ? "bad" : "good", "Run " + label(e.status) + (e.headline ? ": " + e.headline : "")];
     if (k === "orchestrator.error") return ["bad", "Run error: " + (e.error || "")];
     if (k === "orchestrator.continue") return ["", "Run continued from its last checkpoint"];
+    if (k === "orchestrator.waiting") return ["", "Run " + label(e.status) + (e.held ? ": " + e.held + " held" : "")];
+    if (k === "telemetry.trace") return ["", (e.sampled === false ? "Not sent as a trace (not sampled): it would be OpenTelemetry trace " : "Sent as OpenTelemetry trace ") + (e.trace_id || "")];
     if (k === "action.done") return ["good", "Action executed: " + (e.action || "")];
     if (k === "action.failed") return ["bad", "Action failed: " + (e.action || "") + " " + (e.error || "")];
     if (k === "llm.throttled") return ["", "Waited " + dur(e.waited_ms) + " for a model slot"];

@@ -481,6 +481,8 @@ class Orchestrator:
         finally:
             release_run(run_id)
             view = self._settle(run_id, error)
+            if view is not None and view["status"] not in SETTLED:   # it stopped without ending: what it holds waits for a person
+                ctx.tracer.event("orchestrator.waiting", status=view["status"], held=len(view.get("pending_approvals") or []))
         if on_settled is not None and view is not None:
             try:
                 on_settled(view)

@@ -144,6 +144,7 @@ class ConnectorHub:
         self.llm = llm
         self._cache: dict[tuple[str, str], Connector] = {}
         self._resolved: dict[str, tuple[dict[str, Any], str]] = {}
+        self.trace: Any = None           # the run's OpenTelemetry trace, when it is sent as one (caf.core.telemetry)
         self.demo: dict[str, str] = {}   # "kind:provider" -> the bundled sample path it read in this run
         self.owners: dict[str, str] = {}  # "kind:provider" -> customer | layer, for each connector this run was given
         self._lock = threading.RLock()

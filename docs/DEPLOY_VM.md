@@ -310,6 +310,16 @@ Run files are kept for good unless `CAF_KEEP_RUN_FILES_DAYS` is set in `.env`, o
 update is also a clean-up. Exporting and erasing an account, restoring a backup, and what the layer does and does not
 do for GDPR and the DPDP Act: [DATA.md](DATA.md).
 
+## Runs in your observability tool
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` (an OpenTelemetry Collector's HTTP address, port 4318), every run is also
+sent as an OpenTelemetry trace: names, ids, counts, durations and outcomes, never what a run was asked or produced.
+Nothing has to be installed on the VM for it; the Collector is yours to run or to point at, and it has to be
+reachable from the VM (an outbound rule for its port if it is not on the VM itself). After a restart the status
+the update ends with says `traces: sent to http://...:4318 as service ...`, and `/health` carries the same under
+`telemetry`. What a trace holds, the variables that are read, and what happens when the Collector is down:
+[TELEMETRY.md](TELEMETRY.md).
+
 ## Where things are
 
 | | |

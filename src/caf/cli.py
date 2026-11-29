@@ -315,6 +315,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
               "Set CAF_API_TOKEN to serve other machines.", file=sys.stderr)
     settings = get_settings()
     from .branding import PRODUCT
+    from .core import telemetry
     from .health import protocols_line
 
     from .shop import get_shop
@@ -332,7 +333,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
           f"  Protocols:       {protocols_line()}\n"
           f"  Sign-in:         {'single sign-on with ' + people['provider'] + ', ' if people['sso'] else ''}customer keys and the operator token"
           f"{'' if people['sso'] else ' (single sign-on is not set up: CAF_OIDC_ISSUER, CAF_OIDC_CLIENT_ID)'}\n"
-          f"  Agent card:      {'signed (' + people['card_signing'] + ')' if people['card_signing'] else 'not signed (set CAF_SECRET_KEY)'}\n",
+          f"  Agent card:      {'signed (' + people['card_signing'] + ')' if people['card_signing'] else 'not signed (set CAF_SECRET_KEY)'}\n"
+          f"  Traces:          {telemetry.line()}\n",
           file=sys.stderr, flush=True)
     uvicorn.run("caf.api.server:app", host=args.host, port=args.port, reload=False, root_path=root_path, proxy_headers=True,
                 forwarded_allow_ips=os.environ.get("CAF_FORWARDED_ALLOW_IPS", "127.0.0.1"))

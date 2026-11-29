@@ -19,6 +19,10 @@ is the layer's address (for example `https://cxnova2.centralindia.cloudapp.azure
 The four doors are how you reach the layer's agents. The other direction, a step of a flow that is done by **your own** tool
 server (MCP) or by an agent you use elsewhere (A2A), is in [OUTSIDE.md](OUTSIDE.md).
 
+If your own systems are traced with OpenTelemetry, send the W3C `traceparent` header with a request (REST, MCP, A2A, a
+webhook trigger): where the operator has turned traces on, the run it starts is part of your trace
+([TELEMETRY.md](TELEMETRY.md)).
+
 ## Portal
 
 Open `<host>/portal` and sign in with the key or, where the operator has set up single sign-on, as yourself (see
