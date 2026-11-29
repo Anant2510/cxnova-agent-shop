@@ -130,7 +130,8 @@
     "signin.refused": "Sign-in refused", "signout": "Signed out", "approval.decided": "Held action decided", "approval.refused": "Decision refused", "flow.saved": "Flow saved",
     "flow.published": "Flow published", "flow.unpublished": "Flow unpublished", "flow.deleted": "Flow deleted", "request.status": "Access request updated",
     "agents.checked": "Agents checked", "agents.evaluated": "Agents evaluated on the live model", "agent.made": "Agent made", "agent.removed": "Agent removed", "workspace.saved": "Workspace saved", "workspace.cleared": "Workspace cleared",
-    "spend.alert": "Spend passed a mark of the monthly cap" };
+    "spend.alert": "Spend passed a mark of the monthly cap", "trigger.added": "Trigger added", "trigger.paused": "Trigger paused", "trigger.resumed": "Trigger resumed",
+    "trigger.removed": "Trigger removed", "runs.pruned": "Runs past their days removed", "account.exported": "Account exported", "account.erased": "Account erased" };
   function auditDetail(d) {
     return Object.entries(d || {}).map(([k, v]) => {
       if (v && typeof v === "object" && !Array.isArray(v) && "from" in v && "to" in v) return k + ": " + v.from + " to " + v.to;

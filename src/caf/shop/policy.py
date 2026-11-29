@@ -26,6 +26,7 @@ TIERS = ("fast", "balanced", "pro", "complex")
 COFORGE = "coforge"   # the shop's own deployment (run mode 1)
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 OWN_SECRETS = ("CAF_API_TOKEN", "CAF_SECRET_KEY")   # this layer's own: no policy may name them as a credential to send out
+NOTIFY_SECRETS = ("teams_webhook", "webhook_secret")   # in a policy's notify block: stored encrypted, shown as the mask
 # settings a connection may not carry: they read files on this server or are the operator's to set
 OPERATOR_SETTINGS = ("path", "credentials_file", "fixtures", "providers", "engine_options")
 MAX_CONNECTION_BYTES = 32_000
@@ -127,6 +128,48 @@ class LimitsPolicy(BaseModel):
         return shares
 
 
+NOTIFY_EVENTS = {"approval.waiting": "an action waits for a decision", "run.failed": "a run failed",
+                 "run.completed": "a run completed", "spend.alert": "the month's spend passed a mark of its cap"}
+_ADDRESS = re.compile(r"^[^@\s<>\"',;]+@[^@\s<>\"',;]+\.[^@\s<>\"',;]+$")
+
+
+class NotifyPolicy(BaseModel):
+    """Who is told, and where, when something on the account needs a person (caf.notify)."""
+
+    events: list[str] = Field(default_factory=lambda: ["approval.waiting", "run.failed", "spend.alert"],
+                              description="What is told: " + "; ".join(f"{k} ({v})" for k, v in NOTIFY_EVENTS.items()))
+    email: list[str] = Field(default_factory=list, description="Addresses told by e-mail. An action that waits is also sent to "
+                             "actions.approvers")
+    teams_webhook: str | None = Field(default=None, description="The address of a Teams workflow that starts 'When a Teams webhook "
+                                      "request is received'. The address is the credential: it is stored encrypted and shown as ***")
+    webhook_url: str | None = Field(default=None, description="An https address that takes each event as JSON")
+    webhook_secret: str | None = Field(default=None, description="Signs each delivery to webhook_url (the X-CXNova-Signature header). "
+                                       "Stored encrypted")
+
+    @field_validator("events")
+    @classmethod
+    def _known(cls, value: list[str]) -> list[str]:
+        unknown = [e for e in value if e not in NOTIFY_EVENTS]
+        if unknown:
+            raise ValueError(f"unknown event(s) {unknown}; use {sorted(NOTIFY_EVENTS)}")
+        return list(dict.fromkeys(value))
+
+    @field_validator("email")
+    @classmethod
+    def _addresses(cls, value: list[str]) -> list[str]:
+        bad = [a for a in value if not _ADDRESS.match(str(a))]
+        if bad:
+            raise ValueError(f"not an e-mail address: {bad}")
+        return [str(a).strip() for a in value]
+
+    @field_validator("teams_webhook", "webhook_url")
+    @classmethod
+    def _https(cls, value: str | None) -> str | None:
+        if value and value != vault.MASK and not vault.is_encrypted(value) and not value.lower().startswith("https://"):
+            raise ValueError("give an https:// address")
+        return value or None
+
+
 class CustomerPolicy(BaseModel):
     version: int = 1
     signed_by: str | None = None
@@ -135,6 +178,7 @@ class CustomerPolicy(BaseModel):
     reach: ReachPolicy = Field(default_factory=ReachPolicy)
     actions: ActionsPolicy = Field(default_factory=ActionsPolicy)
     limits: LimitsPolicy = Field(default_factory=LimitsPolicy)
+    notify: NotifyPolicy = Field(default_factory=NotifyPolicy)
     connections: dict[str, dict[str, Any]] = Field(default_factory=dict, description="The customer's own systems, by kind: "
                                                    "{provider: ..., and that provider's settings}. Credentials are stored encrypted, "
                                                    "or named as `<setting>_env`: an environment variable on the server.")
@@ -151,6 +195,14 @@ class CustomerPolicy(BaseModel):
                 raise ValueError(f"models.api_key is the mask ({vault.MASK}) and nothing is stored for it yet: give the key itself")
         if key and not vault.is_encrypted(key):
             data["models"]["api_key"] = vault.encrypt(key)
+        for name in NOTIFY_SECRETS:   # a Teams workflow's address and a webhook's secret are credentials: kept like one
+            value = data["notify"].get(name)
+            if value == vault.MASK:
+                value = data["notify"][name] = (getattr(previous.notify, name) if previous is not None else None) or None
+                if not value:
+                    raise ValueError(f"notify.{name} is the mask ({vault.MASK}) and nothing is stored for it yet: give the value itself")
+            if value and not vault.is_encrypted(value):
+                data["notify"][name] = vault.encrypt(value)
         before = previous.connections if previous is not None else {}
         data["connections"] = {}
         for kind, cfg in self.connections.items():
@@ -165,8 +217,19 @@ class CustomerPolicy(BaseModel):
         data = self.model_dump(mode="json")
         if data["models"].get("api_key"):
             data["models"]["api_key"] = vault.MASK
+        for name in NOTIFY_SECRETS:
+            if data["notify"].get(name):
+                data["notify"][name] = vault.MASK
         data["connections"] = {kind: vault.mask(cfg) for kind, cfg in self.connections.items()}
         return data
+
+    def notify_channels(self) -> dict[str, Any]:
+        """Where this account is told, as the notifier reads it: the credentials in clear. Raises RuntimeError when one
+        cannot be read on this server (no CAF_SECRET_KEY)."""
+        n = self.notify
+        clear = {name: (vault.decrypt(v) if v and vault.is_encrypted(v) else v) for name in NOTIFY_SECRETS for v in [getattr(n, name)]}
+        return {"events": list(n.events), "email": list(n.email), "teams_webhook": clear["teams_webhook"],
+                "webhook_url": n.webhook_url, "webhook_secret": clear["webhook_secret"]}
 
     def problems(self, customer_id: str, settings: Settings | None = None) -> list[str]:
         """What stops this policy from being saved, each as a sentence: a connection to something that is not there to
@@ -187,6 +250,15 @@ class CustomerPolicy(BaseModel):
         if self.models.api_key_env in OWN_SECRETS:
             out.append(f"models.api_key_env: {self.models.api_key_env} is this layer's own secret, not a model key")
         guard = Policy(service_settings(settings)) if settings is not None else None
+        for name in ("teams_webhook", "webhook_url"):   # the layer calls these addresses: they must be public ones
+            value = getattr(self.notify, name)
+            if guard is not None and value and value != vault.MASK and not vault.is_encrypted(value):
+                try:
+                    guard.check_endpoint(value, resolve=False)
+                except PolicyError as exc:
+                    out.append(f"notify.{name}: {exc}")
+        if self.notify.webhook_secret and not self.notify.webhook_url:
+            out.append("notify.webhook_secret: there is no notify.webhook_url for it to sign")
         prefix = env_prefix(customer_id)
         for kind, cfg in self.connections.items():
             where = f"connections.{kind}"

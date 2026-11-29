@@ -33,6 +33,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.routing import get_route_path
 
 from .. import __version__
@@ -108,11 +109,13 @@ class ContinueRequest(BaseModel):
     wait_s: float | None = Field(default=None, ge=0, le=3600, description=WAIT_HELP)
 
 
+SCHEDULE_TICK_S = 20.0   # how often the service looks for schedules that have come due
 PUBLIC_PATHS = {"/", "/console", "/portal", "/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/.well-known/agent-card.json",
                 "/.well-known/jwks.json", "/auth/config", "/auth/login", "/auth/callback",   # the card's verification keys; the way in through single sign-on
                 "/shop", "/shop/account", "/shop/admin", "/admin", "/shop/designer", "/shop/runs", "/shop/catalog", "/shop/requests", "/favicon.svg", "/favicon.ico",
                 "/docuinsights", "/docuinsights/"}   # the DocuInsights workbench page (its API is not public)
-PUBLIC_PREFIXES = ("/shop/static/", "/shop/catalog/", "/shop/agents/", "/shop/flows/", "/docuinsights/static/")
+# /hooks/<id> takes no key: a webhook trigger's own secret is what it checks (caf.shop.triggers)
+PUBLIC_PREFIXES = ("/shop/static/", "/shop/catalog/", "/shop/agents/", "/shop/flows/", "/docuinsights/static/", "/hooks/")
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
@@ -308,9 +311,19 @@ def create_app() -> FastAPI:
             if closing.wait(24 * 3600):
                 return
 
+    def schedules() -> None:
+        """Start the runs whose schedule has come due, about every twenty seconds (caf.shop.triggers)."""
+        while not closing.wait(SCHEDULE_TICK_S):
+            try:
+                for done in shop.triggers.run_due(orch):
+                    logging.getLogger("caf.api").info("schedule %s: %s", done["id"], done.get("run_id") or done.get("error") or "skipped")
+            except Exception as exc:  # noqa: BLE001 - a tick that fails is tried again at the next one
+                logging.getLogger("caf.api").warning("schedules did not run: %r", exc)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         threading.Thread(target=housekeeping, daemon=True, name="caf-housekeeping").start()
+        threading.Thread(target=schedules, daemon=True, name="caf-schedules").start()
         try:
             if mcp_app is not None:  # the MCP session manager needs its own lifespan (task group)
                 async with mcp_app.router.lifespan_context(mcp_app):
@@ -355,6 +368,24 @@ def create_app() -> FastAPI:
             return named
         cust = getattr(request.state, "customer", None)
         return f"customer:{cust['id']}" if cust else str(getattr(request.state, "role", "") or "operator")
+
+    @app.post("/hooks/{trigger_id}", status_code=202)
+    async def hook(request: Request, trigger_id: str) -> dict[str, Any]:
+        """A webhook trigger: another system says something happened, and the trigger's flow or agent starts for its
+        account. The call proves itself with the trigger's secret, as `Authorization: Bearer <secret>` or by signing the
+        body (`X-CXNova-Signature`). The same event sent twice starts one run. Answers 202 with the run's id."""
+        from ..shop.triggers import MAX_BODY, SIGNATURE
+
+        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+            raise HTTPException(413, "the event is too large for a webhook")
+        body = await request.body()
+        try:
+            trigger = shop.triggers.authentic(trigger_id, authorization=request.headers.get("authorization"),
+                                              signature=request.headers.get(SIGNATURE), body=body)
+            return await run_in_threadpool(shop.triggers.receive, trigger, body, orchestrator=orch,
+                                           idempotency_key=request.headers.get("idempotency-key") or request.headers.get("x-idempotency-key"))
+        except ShopError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
 
     console_host.register(app, settings)
     shop_api.register(app, settings, shop, orchestrator=orch)

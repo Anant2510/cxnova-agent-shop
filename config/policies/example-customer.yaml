@@ -53,6 +53,13 @@ actions:
   # approvers_only: true     # only the people named above, signed in, decide; the account's key cannot. Needs single
   #                          # sign-on on the server and each of them added to the account first (docs/IDENTITY.md)
 
+notify:                                      # who is told when something on the account needs a person (docs/AUTOMATION.md)
+  events: [approval.waiting, run.failed, spend.alert]
+  email: [marketing-ops@customer.example]    # an action that waits also goes to actions.approvers
+  # teams_webhook: https://...               # a Teams workflow's address; stored encrypted, shown as ***
+  # webhook_url: https://hooks.customer.example/cxnova
+  # webhook_secret: a-long-random-string     # signs each delivery (X-CXNova-Signature)
+
 limits:
   runs_per_day: 500
   tokens_per_month: 20000000

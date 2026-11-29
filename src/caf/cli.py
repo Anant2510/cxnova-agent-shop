@@ -600,6 +600,59 @@ def cmd_shop(args: argparse.Namespace) -> int:
                 print(f"  {mark} {row['agent_id']:<32} {row['status']:<14} {row['duration_ms'] / 1000:6.1f}s  {row.get('error') or ''}")
             print(f"\n{report['passed']}/{report['total']} agents passed on {report['provider']} for {c['id']}")
             return 0 if report["passed"] == report["total"] else 1
+        if what == "triggers":   # runs that start by themselves: on a schedule, or when another system calls (caf.shop.triggers)
+            from .notify import public_url
+            from .shop.triggers import hook_path
+
+            for trigger_id, status in ((args.pause, "paused"), (args.resume, "active")):
+                if trigger_id:
+                    shop.triggers.set_status(trigger_id, status, args.customer_id)
+                    print(f"{trigger_id} is {status}")
+            if args.delete:
+                shop.triggers.delete(args.delete, args.customer_id)
+                print(f"removed {args.delete}")
+            if args.schedule or args.webhook:
+                if bool(args.flow) == bool(args.agent):
+                    print("error: name what the trigger starts: --flow ID or --agent ID, one of them", file=sys.stderr)
+                    return 2
+                made = shop.triggers.add(args.customer_id, kind="schedule" if args.schedule else "webhook", name=args.name or (args.flow or args.agent),
+                                         target_kind="flow" if args.flow else "agent", target_id=args.flow or args.agent, goal=args.goal or "",
+                                         inputs=_apply_sets({}, args.input or []), cron=args.schedule or "", tz=args.tz)
+                if made["kind"] == "schedule":
+                    print(f"{made['id']}: '{made['name']}' runs {made['target_kind']} {made['target_id']} at '{made['cron']}' ({made['timezone']}); next {made['next_run_at']}")
+                else:
+                    print(f"{made['id']}: '{made['name']}' runs {made['target_kind']} {made['target_id']} when this address is called:")
+                    print(f"  POST {public_url()}{hook_path(made['id'])}")
+                    print(f"  Authorization: Bearer {made['secret']}")
+                    print("The secret is shown this once. A caller can sign the body with it instead (X-CXNova-Signature): docs/AUTOMATION.md")
+                return 0
+            rows = shop.triggers.list(args.customer_id)
+            if args.json:
+                print(json.dumps(rows, indent=2, default=str))
+                return 0
+            for t in rows:
+                when = f"'{t['cron']}' {t['timezone']}, next {t['next_run_at'] or '-'}" if t["kind"] == "schedule" else f"POST {hook_path(t['id'])}"
+                print(f"  {t['id']}  {t['status']:<7} {t['kind']:<9} {t['name']:<28} {t['target_kind']} {t['target_id']:<28} {when}  "
+                      f"runs {t['runs']}" + (f", last {t['last_status']}" if t["last_status"] else ""))
+            if not rows and not (args.pause or args.resume or args.delete):
+                print(f"{args.customer_id} has no triggers. --schedule '0 8 * * 1-5' --tz Asia/Kolkata --flow ID, or --webhook --flow ID")
+            return 0
+        if what == "notify":   # who is told, and what became of what was sent (caf.notify)
+            customer = store.get_customer(args.customer_id)
+            if args.test:
+                started = shop.notifier.tell("test", customer, {}, wait=True)
+                if not started:
+                    print(f"{args.customer_id} has no channel in its policy's notify block (email, teams_webhook, webhook_url)")
+                    return 1
+            rows = store.notifications(args.customer_id, 20 if not args.test else len(started))
+            if args.json:
+                print(json.dumps(rows, indent=2, default=str))
+                return 0
+            for n in rows:
+                print(f"  {n['ts'][:19]}  {n['event']:<17} {n['channel']:<8} {n['target']:<44} {n['status']}" + (f": {n['error']}" if n["error"] else ""))
+            if not rows:
+                print("nothing was told yet")
+            return 0 if all(n["status"] != "failed" for n in rows) or not args.test else 1
         if what == "usage":
             summary = store.usage_summary(args.customer_id, args.month)
             budget = shop.budget_view(store.get_customer(args.customer_id)) if args.customer_id and not args.month else None
@@ -821,6 +874,15 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
     q = ss.add_parser("check", help="run the subscribed agents' self-tests on the customer's model"); q.add_argument("customer_id")
     q.add_argument("--only", help="comma-separated agent ids"); q.add_argument("--fast", action="store_true"); q.set_defaults(fn=cmd_shop)
+    q = ss.add_parser("triggers", help="runs that start by themselves for an account: on a schedule, or when another system calls a webhook")
+    q.add_argument("customer_id"); q.add_argument("--schedule", metavar="CRON", help="add a schedule: 'minute hour day-of-month month day-of-week', e.g. '0 8 * * 1-5'")
+    q.add_argument("--tz", default="UTC", help="the schedule's time zone, e.g. Asia/Kolkata"); q.add_argument("--webhook", action="store_true", help="add a webhook")
+    q.add_argument("--flow"); q.add_argument("--agent"); q.add_argument("--name"); q.add_argument("--goal")
+    q.add_argument("--input", action="append", metavar="KEY=VALUE", help="an input of the run (repeatable)")
+    q.add_argument("--pause", metavar="ID"); q.add_argument("--resume", metavar="ID"); q.add_argument("--delete", metavar="ID")
+    q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
+    q = ss.add_parser("notify", help="what an account was told (Teams, e-mail, webhook) and whether it arrived; --test sends a test to every channel")
+    q.add_argument("customer_id"); q.add_argument("--test", action="store_true"); q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
     q = ss.add_parser("usage", help="metered usage per customer and agent"); q.add_argument("customer_id", nargs="?"); q.add_argument("--month", help="YYYY-MM")
     q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
     q = ss.add_parser("flows", help="orchestration flows: list, show, save, publish, unpublish, clone, delete, test"); q.set_defaults(fn=cmd_shop)

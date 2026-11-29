@@ -29,12 +29,14 @@ from ..core import LLM, RunContext, all_agents, catalog, expected_agent_ids, get
 from ..core.budget import Budget, lowest
 from ..core.pricing import Pricing, money
 from ..core.security import service_settings
+from ..notify import Notifier
 from ..orchestrator.playbooks import Playbook, StepDef, builtin_playbooks, set_extra_source
 from . import context as shop_context
 from .flows import Flow, FlowInput, FlowStep, flow_from_playbook, now_iso, validate_flow
 from .identity import Identity, role_can
 from .policy import CustomerPolicy, PolicyConfigError, load_policy
 from .store import RUN_MODES, ShopError, ShopStore
+from .triggers import Triggers
 
 SURFACES = ("api", "mcp", "a2a", "console", "cli", "check")
 
@@ -61,6 +63,8 @@ class ShopService:
         self.settings = service_settings(settings)
         self.store = store or ShopStore(settings=settings)
         self.identity = Identity(self.store, self.settings)   # people, sessions, the audit log, the card's signing key
+        self.notifier = Notifier(self)                          # telling people where they work: Teams, e-mail, a signed webhook
+        self.triggers = Triggers(self)                          # runs that start by themselves: on a schedule, or when a system calls
         self._lock = threading.Lock()
         self._catalog_cfg: dict[str, Any] | None = None
         self._flow_listeners: list[Callable[[ShopService], None]] = []
@@ -233,6 +237,7 @@ class ShopService:
             alert = self.store.add_alert(customer["id"], "spend", month, share, {"spent": spent, "cap": cap, "currency": self.currency})
             if alert:
                 told.append(alert)
+                self.notifier.spend_alert(customer, alert)
                 self.identity.record("spend.alert", target=customer["id"], customer_id=customer["id"], actor="the meter",
                                      detail={"month": month, "mark": f"{share:.0%}", "spent": spent, "cap": cap, "currency": self.currency})
         return told
@@ -438,10 +443,17 @@ class ShopService:
         return next((r for r in self.systems_view(customer) if r["kind"] == kind), {"kind": kind})
 
     def meter(self, customer: dict[str, Any] | None, *, surface: str, provider: str = "") -> Callable[[dict[str, Any]], None] | None:
-        """A callback that meters a run's steps whenever the run settles (``Orchestrator.start(on_settled=...)``)."""
-        if customer is None:
-            return None
-        return lambda view: self.record_view(customer, view, surface=surface, provider=provider)
+        """A callback for whenever a run settles (``Orchestrator.start(on_settled=...)``): its steps go on the meter, and
+        the people it concerns are told (an action waits, it failed: caf.notify)."""
+        def settled(view: dict[str, Any]) -> None:
+            if customer is not None:
+                self.record_view(customer, view, surface=surface, provider=provider)
+            try:
+                self.notifier.run_settled(customer, view)
+            except Exception:  # noqa: BLE001 - telling people never undoes or stops a run
+                pass
+
+        return settled
 
     # ------------------------------------------------------------------------------- metering
     def record_result(self, customer: dict[str, Any] | None, run_id: str, result: Any, *, surface: str, provider: str = "",
@@ -836,6 +848,7 @@ class ShopService:
                 "flows": [self.flow_listing(f) for f in self.flows() if f.id in flows], "policy": pol.redacted(),
                 "usage": self.store.usage_summary(customer["id"]), "recent": self.store.recent_usage(customer["id"], 20),
                 "budget": self.budget_view(customer, pol), "retention": self.retention(customer["id"]),
+                "triggers": self.triggers.list(customer["id"]), "notifications": self.store.notifications(customer["id"], 10),
                 "last_check": customer.get("last_check"), "connection": self.connection_info(customer, base_url),
                 "systems": self.systems_view(customer), "keys": self.store.list_keys(customer["id"])}
 

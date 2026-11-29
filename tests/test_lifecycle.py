@@ -275,7 +275,8 @@ def test_erasing_an_account_removes_it_everywhere_but_the_audit_log(env):
     with pytest.raises(ShopError):
         shop.store.get_customer("acme")
     rows = shop.store.account_rows("acme")
-    assert {k: len(v) for k, v in rows.items() if k != "audit"} == {"runs": 0, "usage": 0, "alerts": 0, "subscriptions": 0, "keys": 0, "people": 0}
+    assert {k: len(v) for k, v in rows.items() if k != "audit"} == {"runs": 0, "usage": 0, "alerts": 0, "subscriptions": 0, "keys": 0, "people": 0,
+                                                                      "notifications": 0, "triggers": 0}
     assert shop.identity.user_by_email("dana@acme.example") is None and shop.identity.session_user(session) is None
     assert in_db("shop.db", "SELECT COUNT(*) FROM sessions") == 0 and in_db("shop.db", "SELECT COUNT(*) FROM users") == 0
     assert not {acme["done"], acme["waiting"]} & {r["run_id"] for r in orch.store.list(limit=100)}

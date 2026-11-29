@@ -56,6 +56,19 @@ CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, customer_id TEXT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL,
     level REAL NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '{}', UNIQUE(customer_id, kind, period, level));
 CREATE INDEX IF NOT EXISTS alerts_customer ON alerts(customer_id, id);
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, customer_id TEXT NOT NULL DEFAULT '', event TEXT NOT NULL, occasion TEXT NOT NULL,
+    channel TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'sending', error TEXT NOT NULL DEFAULT '',
+    UNIQUE(customer_id, event, occasion, channel, target));
+CREATE INDEX IF NOT EXISTS notifications_customer ON notifications(customer_id, id);
+CREATE TABLE IF NOT EXISTS triggers (
+    id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL,
+    goal TEXT NOT NULL DEFAULT '', inputs TEXT NOT NULL DEFAULT '{}', cron TEXT NOT NULL DEFAULT '', timezone TEXT NOT NULL DEFAULT 'UTC',
+    secret TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, next_run_at TEXT,
+    last_run_at TEXT, last_run_id TEXT NOT NULL DEFAULT '', last_status TEXT NOT NULL DEFAULT '', runs INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS triggers_customer ON triggers(customer_id);
+CREATE TABLE IF NOT EXISTS trigger_events (
+    trigger_id TEXT NOT NULL, event_key TEXT NOT NULL, run_id TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (trigger_id, event_key));
 """
 
 SUBSCRIPTION_KINDS = ("agent", "playbook", "flow", "all")   # playbook and flow are the same thing: a flow id
@@ -356,6 +369,8 @@ class ShopStore:
                    "subscriptions": ("subscriptions", "kind,item_id,starts_at,ends_at,status,created_at", "id"),
                    "keys": ("api_keys", "id,prefix,label,created_at,last_used_at,revoked_at", "created_at"),
                    "people": ("users", "id,email,name,role,status,created_at,updated_at,last_login_at", "created_at"),
+                   "notifications": ("notifications", "ts,event,channel,target,status,error", "id"),
+                   "triggers": ("triggers", "id,kind,name,target_kind,target_id,goal,inputs,cron,timezone,status,created_at,last_run_at,runs", "created_at"),
                    "audit": ("audit", "id,ts,actor,action,target,detail,ip", "id")}
         out: dict[str, list[dict[str, Any]]] = {}
         with self._db() as db:
@@ -374,7 +389,9 @@ class ShopStore:
                 db.execute("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE customer_id=?)", (customer_id,))
             if "users" in have:
                 db.execute("DELETE FROM users WHERE customer_id=?", (customer_id,))
-            for table in ("api_keys", "subscriptions", "alerts", "runs") + (() if keep_usage else ("usage",)):
+            if "triggers" in have:
+                db.execute("DELETE FROM trigger_events WHERE trigger_id IN (SELECT id FROM triggers WHERE customer_id=?)", (customer_id,))
+            for table in ("api_keys", "subscriptions", "alerts", "runs", "notifications", "triggers") + (() if keep_usage else ("usage",)):
                 db.execute(f"DELETE FROM {table} WHERE customer_id=?", (customer_id,))
             db.execute("DELETE FROM customers WHERE id=?", (customer_id,))
 
@@ -474,6 +491,29 @@ class ShopStore:
             rows = db.execute("SELECT * FROM alerts" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT ?",
                               (*params, int(limit))).fetchall()
         return [self._alert(r) for r in rows]
+
+    # ------------------------------------------------------------------------------- notifications
+    def add_notification(self, customer_id: str, event: str, occasion: str, channel: str, target: str) -> dict[str, Any] | None:
+        """Write down that an occasion is being told on a channel. None when it was told there before."""
+        with self._db() as db:
+            cur = db.execute("INSERT OR IGNORE INTO notifications(ts,customer_id,event,occasion,channel,target) VALUES(?,?,?,?,?,?)",
+                             (now_iso(), customer_id or "", event, occasion, channel, target))
+            if not cur.rowcount:
+                return None
+            return dict(db.execute("SELECT * FROM notifications WHERE id=?", (cur.lastrowid,)).fetchone())
+
+    def set_notification(self, row_id: int, status: str, error: str = "") -> None:
+        with self._db() as db:
+            db.execute("UPDATE notifications SET status=?, error=? WHERE id=?", (status, error, row_id))
+
+    def notifications(self, customer_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        """What was told, newest first: one account's ("" is the operator's own), or everything."""
+        with self._db() as db:
+            if customer_id is None:
+                rows = db.execute("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+            else:
+                rows = db.execute("SELECT * FROM notifications WHERE customer_id=? ORDER BY id DESC LIMIT ?", (customer_id, int(limit))).fetchall()
+        return [dict(r) for r in rows]
 
     @staticmethod
     def _alert(row: sqlite3.Row) -> dict[str, Any]:

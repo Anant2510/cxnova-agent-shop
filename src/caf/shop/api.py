@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +89,21 @@ class RequestIn(BaseModel):
     items: list[str] = Field(default_factory=list)
     run_mode: str = ""
     message: str = ""
+
+
+class TriggerIn(BaseModel):
+    kind: str = Field(description="schedule or webhook")
+    name: str
+    flow: str | None = Field(default=None, description="The flow to run (or `agent`)")
+    agent: str | None = None
+    goal: str = ""
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    cron: str = Field(default="", description="For a schedule: minute hour day-of-month month day-of-week, e.g. '0 8 * * 1-5'")
+    timezone: str = "UTC"
+
+
+class TriggerPatch(BaseModel):
+    status: str = Field(description="active or paused")
 
 
 def _err(exc: ShopError) -> HTTPException:
@@ -288,6 +304,8 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
                 "entitled_flows": shop.entitled_flows(c), "warning": shop.model_warning(c),
                 "keys": shop.store.list_keys(customer_id), "usage": shop.store.usage_summary(customer_id), "budget": shop.budget_view(c),
                 "retention": shop.retention(customer_id),
+                "triggers": [with_address(request, t) for t in shop.triggers.list(customer_id)],
+                "notifications": shop.store.notifications(customer_id, 20),
                 "recent": shop.store.recent_usage(customer_id, 30), "connection": shop.connection_info(c, str(request.base_url).rstrip("/")),
                 "systems": shop.systems_view(c)}
 
@@ -323,6 +341,62 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
         except ShopError as exc:
             raise _err(exc) from exc
         return {"revoked": key_id}
+
+    # ---------------------------------------------------------------- triggers and what was told
+    def with_address(request: Request, trigger: dict[str, Any]) -> dict[str, Any]:
+        from ..notify import public_url
+        from .triggers import hook_path
+
+        base = public_url() if os.environ.get("CAF_PUBLIC_URL") else str(request.base_url).rstrip("/")
+        return {**trigger, **({"url": base + hook_path(trigger["id"])} if trigger["kind"] == "webhook" else {})}
+
+    @app.get("/shop/admin/api/customers/{customer_id}/triggers")
+    def admin_triggers(request: Request, customer_id: str) -> list[dict[str, Any]]:
+        require_admin(request)
+        return [with_address(request, t) for t in shop.triggers.list(customer_id)]
+
+    @app.post("/shop/admin/api/customers/{customer_id}/triggers", status_code=201)
+    def admin_add_trigger(request: Request, customer_id: str, body: TriggerIn) -> dict[str, Any]:
+        """A schedule or a webhook that starts a flow or an agent for this account. A webhook's secret is in this answer
+        only."""
+        require_admin(request, change=True)
+        if bool(body.flow) == bool(body.agent):
+            raise HTTPException(400, "name what the trigger starts: a flow or an agent, one of them")
+        try:
+            made = shop.triggers.add(customer_id, kind=body.kind, name=body.name, target_kind="flow" if body.flow else "agent",
+                                     target_id=body.flow or body.agent or "", goal=body.goal, inputs=body.inputs, cron=body.cron, tz=body.timezone)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        return with_address(request, made)
+
+    @app.patch("/shop/admin/api/customers/{customer_id}/triggers/{trigger_id}")
+    def admin_set_trigger(request: Request, customer_id: str, trigger_id: str, body: TriggerPatch) -> dict[str, Any]:
+        require_admin(request, change=True)
+        try:
+            return with_address(request, shop.triggers.set_status(trigger_id, body.status, customer_id))
+        except ShopError as exc:
+            raise _err(exc) from exc
+
+    @app.delete("/shop/admin/api/customers/{customer_id}/triggers/{trigger_id}")
+    def admin_delete_trigger(request: Request, customer_id: str, trigger_id: str) -> dict[str, Any]:
+        require_admin(request, change=True)
+        try:
+            shop.triggers.delete(trigger_id, customer_id)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        return {"removed": trigger_id}
+
+    @app.post("/shop/admin/api/customers/{customer_id}/notify/test")
+    def admin_notify_test(request: Request, customer_id: str) -> dict[str, Any]:
+        """Send a test message to every channel the account's policy names, and say what became of each."""
+        require_admin(request, change=True)
+        try:
+            c = shop.store.get_customer(customer_id)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        started = shop.notifier.tell("test", c, {}, wait=True)
+        told = {n["id"]: n for n in shop.store.notifications(customer_id, 20)}
+        return {"deliveries": [{**d, "status": told.get(d["id"], {}).get("status"), "error": told.get(d["id"], {}).get("error")} for d in started]}
 
     @app.put("/shop/admin/api/customers/{customer_id}/subscriptions")
     def admin_subscriptions(request: Request, customer_id: str, items: list[SubscriptionItem]) -> dict[str, Any]:

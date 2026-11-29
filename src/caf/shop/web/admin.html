@@ -131,7 +131,7 @@
   }
   function detailPanel() {
     const c = selected;
-    const tabs = [["subscriptions", "Subscriptions"], ["keys", "Keys"], ["people", "People"], ["policy", "Policy"], ["systems", "Systems"], ["check", "Agent check"], ["usage", "Usage"], ["connect", "Connection"]];
+    const tabs = [["subscriptions", "Subscriptions"], ["keys", "Keys"], ["people", "People"], ["policy", "Policy"], ["systems", "Systems"], ["check", "Agent check"], ["usage", "Usage"], ["automation", "Automation"], ["connect", "Connection"]];
     return h("section", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", null, c.name), h("span", { class: "muted small mono" }, c.id), statusChip(c.status), warnChip(c.warning, () => { tab = "policy"; select(c.id); }),
         h("span", { class: "right row" },
@@ -139,7 +139,7 @@
             Object.entries(catalog.run_modes).map(([k, m]) => h("option", { value: k, selected: k === c.run_mode }, m.name))),
           h("button", { class: "btn sm " + (c.status === "active" ? "danger" : ""), type: "button", onclick: async () => { await api("/shop/admin/api/customers/" + c.id, { method: "PATCH", body: { status: c.status === "active" ? "suspended" : "active" } }); select(c.id); } }, c.status === "active" ? "Suspend" : "Activate"))),
       h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) => h("button", { role: "tab", "aria-selected": id === tab, type: "button", onclick: () => { tab = id; select(c.id); } }, label))),
-      { subscriptions: subsTab, keys: keysTab, people: peopleTab, policy: policyTab, systems: systemsTab, check: checkTab, usage: usageTab, connect: connectTab }[tab](c));
+      { subscriptions: subsTab, keys: keysTab, people: peopleTab, policy: policyTab, systems: systemsTab, check: checkTab, usage: usageTab, automation: automationTab, connect: connectTab }[tab](c));
   }
   // ------------------------------------------------------------------------------------------ people and the audit log
   function peopleTab(c) {
@@ -308,6 +308,52 @@
       u.lines.length ? h("table", null, h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Mode"), h("th", { class: "num" }, "Runs"), h("th", { class: "num", title: "Runs that did their work: ok, degraded, or waiting for an approval" }, "Worked"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Tokens out"), h("th", { class: "num" }, "Avg s"), h("th", { class: "num" }, "Spent"), h("th", { class: "num", title: "Everything spent on this agent, the runs that failed included, divided by the runs that worked" }, "Per run that worked"))),
         h("tbody", null, u.lines.map(l => h("tr", null, h("td", null, l.agent_id), h("td", { class: "xs" }, l.run_mode), h("td", { class: "num" }, num(l.runs)), h("td", { class: "num" }, num(l.ok_runs)), h("td", { class: "num" }, num(l.input_tokens)), h("td", { class: "num" }, num(l.output_tokens)), h("td", { class: "num" }, (l.duration_ms / l.runs / 1000).toFixed(1)), h("td", { class: "num" }, Shop.spend(l.cost_usd, cur)), h("td", { class: "num" }, l.cost_per_ok_run === null || l.cost_per_ok_run === undefined ? "\u2014" : Shop.spend(l.cost_per_ok_run, cur)))))) : h("p", { class: "muted small" }, "No runs this month."),
       h("h4", null, "Recent"), h("table", null, h("tbody", null, c.recent.slice(0, 15).map(r => h("tr", null, h("td", { class: "xs" }, when(r.ts)), h("td", null, r.agent_id), h("td", { class: "xs" }, r.surface), h("td", null, statusChip(r.status)), h("td", { class: "num xs" }, num(r.input_tokens + r.output_tokens) + " tok"))))));
+  }
+  // ---- Automation: runs that start by themselves (a schedule, a webhook), and who is told when something needs a person
+  let newSecret = null;   // a webhook's secret, shown once after it is made
+  function automationTab(c) {
+    const url = "/shop/admin/api/customers/" + c.id, n = (c.policy || {}).notify || {}, list = c.triggers || [];
+    const fresh = newSecret && newSecret.customer_id === c.id ? newSecret : null;
+    newSecret = null;   // shown on the screen that follows its making, and on no later one
+    const told = [n.email && n.email.length ? "e-mail to " + n.email.join(", ") : null, n.teams_webhook ? "a Teams channel" : null, n.webhook_url ? "a webhook at " + n.webhook_url.replace(/^https:\/\/([^/]+).*$/, "$1") : null].filter(Boolean);
+    const results = h("div", { class: "stack", style: "gap:4px" });
+    const test = async () => { try { const r = await api(url + "/notify/test", { method: "POST" });
+      clear(results).append(...(r.deliveries.length ? r.deliveries.map(d => h("div", { class: "small" }, h("span", { class: "chip " + (d.status === "sent" ? "good" : "bad") }, d.status || "sending"), " " + d.channel + " to " + d.target + (d.error ? ": " + d.error : ""))) : [h("p", { class: "small muted" }, "No channel is set, so nothing was sent.")]));
+    } catch (err) { toast(err.message, 6000); } };
+    const kind = h("select", { id: "t-kind" }, h("option", { value: "schedule" }, "On a schedule"), h("option", { value: "webhook" }, "When a system calls (webhook)"));
+    const target = h("select", { id: "t-target" }, (c.entitled_flows || []).map(f => h("option", { value: "flow:" + f }, "flow: " + f)), (c.entitled_agents || []).map(a => h("option", { value: "agent:" + a }, "agent: " + a)));
+    const name = h("input", { type: "text", id: "t-name", placeholder: "Morning audit", required: true }), cron = h("input", { type: "text", id: "t-cron", value: "0 8 * * 1-5", class: "mono" }), tz = h("input", { type: "text", id: "t-tz", value: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
+    const inputs = h("textarea", { id: "t-inputs", style: "min-height:70px", class: "mono", placeholder: '{"url": "https://www.example.com"}' });
+    const whenRow = h("div", { class: "row" }, h("label", { class: "f grow" }, "When (minute hour day month weekday)", cron), h("label", { class: "f" }, "Time zone", tz));
+    kind.onchange = () => { whenRow.style.display = kind.value === "schedule" ? "" : "none"; };
+    const add = async (e) => { e.preventDefault(); let given = {};
+      if (inputs.value.trim()) { try { given = JSON.parse(inputs.value); } catch (err) { return toast("Inputs are not valid JSON: " + err.message, 5000); } }
+      const [tk, tid] = target.value.split(/:(.*)/s);
+      try { const made = await api(url + "/triggers", { method: "POST", body: { kind: kind.value, name: name.value.trim(), [tk]: tid, inputs: given, cron: kind.value === "schedule" ? cron.value.trim() : "", timezone: tz.value.trim() || "UTC" } });
+        newSecret = made.secret ? made : null; toast(made.kind === "schedule" ? "Scheduled. Next run " + when(made.next_run_at) : "Webhook made", 4000); select(c.id);
+      } catch (err) { toast(err.message, 7000); } };
+    const act = (t) => h("span", { class: "row", style: "gap:6px;justify-content:flex-end" },
+      h("button", { class: "btn sm", type: "button", onclick: async () => { try { await api(url + "/triggers/" + t.id, { method: "PATCH", body: { status: t.status === "active" ? "paused" : "active" } }); select(c.id); } catch (err) { toast(err.message, 6000); } } }, t.status === "active" ? "Pause" : "Resume"),
+      h("button", { class: "btn sm danger", type: "button", onclick: async () => { if (!confirm("Remove the trigger '" + t.name + "'?")) return; try { await api(url + "/triggers/" + t.id, { method: "DELETE" }); select(c.id); } catch (err) { toast(err.message, 6000); } } }, "Remove"));
+    return h("div", { class: "stack" },
+      fresh ? h("div", { class: "notice warn", id: "new-secret" }, h("strong", null, "Copy this now: the secret is not shown again. "),
+        h("div", { class: "mono small", style: "margin-top:6px;word-break:break-all" }, "POST " + fresh.url), h("div", { class: "mono small", style: "word-break:break-all" }, "Authorization: Bearer " + fresh.secret),
+        h("button", { class: "btn sm", type: "button", style: "margin-top:6px", onclick: () => copy("POST " + fresh.url + "\nAuthorization: Bearer " + fresh.secret) }, "Copy")) : null,
+      h("h4", null, "Who is told"),
+      h("p", { class: "small" }, told.length ? "When " + (n.events || []).map(e => ({ "approval.waiting": "an action waits for a decision", "run.failed": "a run fails", "run.completed": "a run completes", "spend.alert": "spend passes a mark of its cap" }[e] || e)).join(", ") + ": " + told.join("; ") + "." : "Nobody is told. Add a notify block on the Policy tab: email, teams_webhook (a Teams workflow's address) or webhook_url.",
+        (c.policy.actions.approvers || []).length ? " An action that waits also goes to " + c.policy.actions.approvers.join(", ") + "." : ""),
+      h("div", { class: "row" }, h("button", { class: "btn sm", type: "button", onclick: test }, "Send a test"), h("span", { class: "xs muted" }, "to every channel above; e-mail needs the server's mail settings (CAF_SMTP_HOST)")), results,
+      (c.notifications || []).length ? h("table", null, h("thead", null, h("tr", null, h("th", null, "Told"), h("th", null, "What"), h("th", null, "Where"), h("th", null, ""))),
+        h("tbody", null, c.notifications.slice(0, 8).map(x => h("tr", null, h("td", { class: "xs" }, when(x.ts)), h("td", { class: "small" }, x.event), h("td", { class: "small" }, x.channel + " · " + x.target), h("td", null, h("span", { class: "chip " + (x.status === "sent" ? "good" : x.status === "failed" ? "bad" : "") , title: x.error || "" }, x.status)))))) : null,
+      h("h4", null, "Runs that start by themselves"),
+      list.length ? h("table", { id: "triggers" }, h("thead", null, h("tr", null, h("th", null, "Trigger"), h("th", null, "Starts"), h("th", null, "When"), h("th", null, "Last"), h("th", null, ""))),
+        h("tbody", null, list.map(t => h("tr", null, h("td", null, h("strong", null, t.name), h("div", { class: "xs muted mono" }, t.id), t.status === "paused" ? h("span", { class: "chip warn" }, "paused") : null),
+          h("td", { class: "small" }, t.target_kind + " ", h("code", null, t.target_id)),
+          h("td", { class: "small" }, t.kind === "schedule" ? [h("code", null, t.cron), " " + t.timezone, h("div", { class: "xs muted" }, t.next_run_at ? "next " + when(t.next_run_at) : "not scheduled")] : [h("span", { class: "chip" }, "webhook"), h("div", { class: "xs mono", style: "word-break:break-all" }, t.url || "")]),
+          h("td", { class: "xs" }, t.last_run_at ? [when(t.last_run_at), h("div", { class: "muted" }, t.last_status + " · " + t.runs + " run(s)")] : "never"), h("td", null, act(t)))))) : h("p", { class: "small muted" }, "None yet. A triggered run is this account's run like any other: its limits apply and what it proposes still waits for a person."),
+      h("form", { class: "stack", onsubmit: add }, h("div", { class: "row" }, h("label", { class: "f" }, "Starts", kind), h("label", { class: "f grow" }, "Name", name), h("label", { class: "f grow" }, "Runs", target)),
+        whenRow, h("label", { class: "f" }, "Inputs of the run (JSON, optional)", inputs),
+        h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit" }, "Add trigger"), h("span", { class: "xs muted" }, "A schedule runs while this service is up; one missed for less than a day runs once when it is back."))));
   }
   function connectTab(c) {
     const conn = c.connection;
