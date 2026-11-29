@@ -1104,7 +1104,12 @@
   };
   function agentDetail(c, id) {
     const a0 = D.byId[id];
-    if (!a0) { put(c, h("div", { class: "empty" }, "No agent called " + id + ".")); return; }
+    if (!a0) {   // not in the list: an address kept from before an agent was renamed still leads to it (the service knows the id it had)
+      const none = () => { if (S.name === "agents" && S.params[0] === id) put(clear(c), h("div", { class: "empty" }, "No agent called " + id + ".")); };
+      put(c, h("div", { class: "empty small" }, "Looking for " + id + "…"));
+      agentDetails(id).then((a) => { if (a && a.id !== id && D.byId[a.id]) navigate("#/agents/" + encodeURIComponent(a.id)); else none(); }).catch(none);
+      return;
+    }
     put(c, h("div", { class: "empty small" }, "Loading " + a0.name + "…"));
     Promise.all([agentDetails(id), api("/runs?agent=" + encodeURIComponent(id) + "&limit=12").catch(() => [])]).then(([a, history]) => {
       const props = (a.input_schema && a.input_schema.properties) || {};
@@ -1181,6 +1186,7 @@
   function flowDetail(c, id) {
     put(c, h("div", { class: "empty small" }, "Loading the flow…"));
     Promise.all([api("/flows/" + encodeURIComponent(id)), api("/runs?label=" + encodeURIComponent(id) + "&limit=12").catch(() => [])]).then(([f, history]) => {
+      if (f.id && f.id !== id) { navigate("#/flows/" + encodeURIComponent(f.id)); return; }   // asked for by an id the flow had before: its page is at today's
       const steps = f.steps.map((s) => Object.assign({}, s, { status: "planned" }));
       const vals = {};
       const inputs = (f.inputs || []).map((i) => { if (FILE_INPUTS[i.name]) return fileField(i.name, FILE_INPUTS[i.name][0], i.description || FILE_INPUTS[i.name][1], vals, null, i.required); const el = h("input", { type: "text", placeholder: i.example ? "e.g. " + i.example : "", oninput: (e) => { vals[i.name] = e.target.value; } }); return h("label", { class: "f" }, h("span", null, i.name, i.required ? h("span", { class: "muted" }, " required") : null), h("span", { class: "xs muted", style: "font-weight:400" }, i.description || ""), el); });

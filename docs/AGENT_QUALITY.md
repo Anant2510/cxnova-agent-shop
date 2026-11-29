@@ -58,7 +58,7 @@ by `caf agents evaluate` ([AGENT_EVALUATION.md](AGENT_EVALUATION.md)). The batte
 
 ```bash
 caf agents certify                              # every agent through every trial; exit code 1 on a failed trial
-caf agents certify --pack arm_sdlc              # one pack (blueprint for the 28 marketing agents)
+caf agents certify --pack sdlc_factory          # one pack (blueprint for the 28 marketing agents)
 caf agents certify --agent email_creation       # one agent
 caf agents certify --report docs/AGENT_BATTERY.md   # also write the results as a page
 caf agents certify --live --agent email_creation    # its self-test on the server's own model (billed there)
@@ -110,7 +110,7 @@ Counts are actions by basis, from `caf agents audit`.
 | VoyagerAI | 8 | 7 | 3 | 0 | 0 | 1 | Fixed in this change |
 | IntelliSight | 5 | 4 | 1 | 0 | 0 | 0 | Already code; minimums declared |
 | Campaign Studio | 18 | 0 | 8 | 5 | 3 | 2 | Classified; five data agents have minimums |
-| ARM SDLC Factory | 51 | 0 | 61 | 3 | 20 | 33 | Classified; honest dry runs; every agent takes `material` and `evidence` |
+| SDLC Factory | 51 | 0 | 61 | 3 | 20 | 33 | Classified; honest dry runs; every agent takes `material` and `evidence` |
 | Marketing blueprint | 28 | own code and tests per agent | | | | | Demo-data runs now flagged |
 
 ### VoyagerAI: the mistake, and the fix
@@ -145,7 +145,7 @@ Inside the running studio these agents are computed by the studio (runner `home`
 - forecasts, synthetic-persona scores and the compliance and brand checks are `judgement`, labelled as such;
 - publish and send are dry runs, as before.
 
-### ARM SDLC Factory: classified, and what remains
+### SDLC Factory: classified, and what remains
 
 Every one of its 117 actions is classified. The 33 that run or change something (test runs, scans, deployments, Sitecore
 edits) are dry runs on this layer: the model is told nothing was executed and to leave result values empty, and the result
@@ -153,7 +153,7 @@ is flagged. The 20 that report measurements (site audits, analytics validation, 
 only what is in their inputs.
 
 The factory's agents declared no inputs of their own, so on this layer they had a request and nothing else. Each now
-takes two (declared in `config/quality/arm_sdlc.yaml`, so regenerating the pack keeps them):
+takes two (declared in `config/quality/sdlc_factory.yaml`, so regenerating the pack keeps them):
 
 - `material`: what to work on, as a file or pasted text (requirements, a design export, code, a page's HTML, a test plan);
 - `evidence`: what a tool or a system observed (a crawl export, a scan result, a test report, an analytics export).
@@ -170,8 +170,12 @@ that customer's release. None of that is in the catalog now (`src/caf/packs/gene
   SitecoreAI agents keep Sitecore's name, because they are that platform's own capabilities; the same holds for the
   OneTrust classifier and the Asana sync;
 - samples (the typical ask, every sample output) are a fictional company on a reserved `.example` domain;
-- `scripts/build_pack_arm.py` runs the same pass and stops if any customer-specific text is left, so rebuilding the pack
+- `scripts/build_pack_sdlc.py` runs the same pass and stops if any customer-specific text is left, so rebuilding the pack
   from the factory's configuration cannot bring it back;
+- ids carry no customer's name either. The pack is `sdlc_factory`, its agents and flows are `sdlc_*`, and its name and
+  tag are "SDLC Factory" and "SDLC". They were `arm_sdlc` and `arm_*`: each lists that earlier id under `formerly`, so a
+  caller or a stored record that still names it reaches the same agent or flow, and nothing the layer lists or answers
+  shows one ([DEPLOY_VM.md](DEPLOY_VM.md), section 9; `tests/test_former_ids.py`);
 - `tests/test_agent_generic.py` holds the shipped pack to it: no customer's name, site, design system, event or product in
   any instruction, sample or prompt as built for a run, and no assumed platform in a generic agent's instructions.
 
@@ -183,8 +187,6 @@ What remains for this pack:
 
 - the instructions were made platform-neutral by rule, not rewritten by hand. They read plainly, but an editorial pass by
   the accelerator owners would improve them;
-- the pack's name and its ids still say ARM (`ARM SDLC Factory`, `arm_*`). Ids are what callers and subscriptions hold,
-  so renaming them is a breaking change to make on purpose;
 - the 33 dry-run actions become real only when the factory's tools are connected as the pack's home, as Campaign
   Studio's are. On this layer they return the plan.
 

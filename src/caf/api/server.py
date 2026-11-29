@@ -464,9 +464,12 @@ def create_app() -> FastAPI:
     # ------------------------------------------------------------------ agents
     @app.get("/agents")
     def list_agents(request: Request, full: bool = False, pack: str | None = None) -> list[dict[str, Any]]:
-        """The catalog: the blueprint's agents and every agent pack's (`pack=blueprint|campaign_studio|arm_sdlc` narrows
-        it). A customer key lists only the agents in that customer's subscription."""
+        """The catalog: the blueprint's agents and every agent pack's (`pack=blueprint|campaign_studio|sdlc_factory`
+        narrows it). A customer key lists only the agents in that customer's subscription."""
+        from ..packs.model import current_pack_id
+
         allowed = shop.entitled_agents(customer(request))
+        pack = current_pack_id(pack)   # a pack that was renamed is still found by the id it had
         return [a for a in catalog(full=full) if a["id"] in allowed and (not pack or a.get("pack") == pack)]
 
     @app.get("/packs")

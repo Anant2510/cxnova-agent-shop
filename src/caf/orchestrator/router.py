@@ -14,9 +14,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ..core import blueprint_agents, get_agent
+from ..core import blueprint_agents, current_agent_id, get_agent
 from ..core.textutil import tfidf_similarity, tokens
-from .playbooks import Playbook, StepDef, load_playbooks
+from .playbooks import Playbook, StepDef, current_flow_id, load_playbooks
 
 MAX_STEPS = 64          # a flow or a plan a caller supplies (a product's whole process fits)
 PLANNER_MAX_STEPS = 12  # what the model planner is asked to stay within
@@ -128,7 +128,7 @@ def validate_plan(plan: Plan) -> tuple[Plan, list[str]]:
         needs = [d for d in raw.needs if d in seen]
         if len(needs) != len(raw.needs):
             warnings.append(f"Step '{sid}': dropped dependencies on unknown/later steps {sorted(set(raw.needs) - set(needs))}")
-        steps.append(PlanStep(id=sid, agent=raw.agent, purpose=raw.purpose,
+        steps.append(PlanStep(id=sid, agent=agent.spec.id, purpose=raw.purpose,   # today's id, whichever the plan was written with
                               inputs={k: v for k, v in raw.inputs.items() if k in fields}, needs=needs))
         seen.add(sid)
     if len(plan.steps) > MAX_STEPS:
@@ -161,6 +161,7 @@ def route_and_plan(goal: str, ctx: Any, *, agent: str | None = None, playbook: s
                    use_planner: bool = True) -> tuple[RouteDecision, Plan, list[str]]:
     warnings: list[str] = []
     books = load_playbooks()
+    agent, playbook = current_agent_id(agent), current_flow_id(playbook)   # an id that was renamed still names what it named
     if plan:
         p, w = validate_plan(Plan.model_validate(plan))
         return RouteDecision(mode=p.mode, playbook=p.playbook, method="explicit", confidence=1.0, reason="Plan supplied by caller"), p, w

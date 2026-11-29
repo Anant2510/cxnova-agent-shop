@@ -30,11 +30,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from ..config import Settings, data_dir, get_settings
-from ..core import PendingAction, RunContext, get_agent, new_run_id
+from ..core import PendingAction, RunContext, current_agent_id, get_agent, new_run_id
 from ..core.pricing import Pricing
 from ..core.security import PolicyError, validate_run_id
 from .graph import build_orchestrator_graph, release_run
 from .persistence import SETTLED, MemoryRunStore, RunStore, SqliteSaver, age_s, shown_status
+from .playbooks import current_flow_id
 from .router import Plan, deterministic_route, validate_plan
 
 log = logging.getLogger("caf.orchestrator")
@@ -122,6 +123,7 @@ class Orchestrator:
         worker pool and returns after at most that many seconds (status queued/running when it is not done yet).
         ``on_settled(view)`` is called whenever the run settles (finished, or waiting for approval)."""
         ctx = ctx or RunContext.create(run_id or new_run_id("orch"), self.settings)
+        agent, playbook = current_agent_id(agent), current_flow_id(playbook)   # a renamed id runs, and is recorded, under today's
         if not (agent or playbook or plan) and not (use_planner and not ctx.llm.offline):
             # no model planner: only run what the deterministic router matched with some confidence
             decision = deterministic_route(goal)

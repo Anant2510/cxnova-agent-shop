@@ -14,7 +14,7 @@ Forty minutes the first time, five for an update.
 | 6 | VM | Reverse proxy (HTTPS, path prefix) — `deploy/proxy/README.md` |
 | 7 | Anywhere | First customer: account, subscription, key, policy, agent check |
 | 8 | Anywhere | Design a flow on the canvas, publish it, rent it |
-| 9 | VM | Agent packs: Campaign Studio and ARM SDLC agents |
+| 9 | VM | Agent packs: Campaign Studio and SDLC Factory agents |
 
 ## 1. Push to GitHub (Mac)
 
@@ -96,7 +96,7 @@ is one model call per agent:
 
 ```powershell
 .venv\Scripts\caf health --packs                 # all 97 registered and answering, no model call
-.venv\Scripts\caf health --packs --live --only cs_xtender_variants,arm_front_velocity   # a few on the real model
+.venv\Scripts\caf health --packs --live --only cs_xtender_variants,sdlc_front_velocity   # a few on the real model
 .venv\Scripts\caf health --packs --live          # every pack agent on the real model (69 calls)
 ```
 
@@ -176,7 +176,7 @@ for the operator token once per browser.
 The flow is now a storefront card with its own page (`.../agentshop/shop/flows/<id>`), a playbook in the console,
 the MCP tool `run_flow_<id>`, the endpoint `POST /flows/<id>/run` and the A2A skill `flow:<id>`. Rent it to a
 customer on its Subscriptions tab; renting the flow covers every agent in it for runs of the flow. Built-in flows
-(the 8 playbooks, the Campaign Studio stages, the ARM SDLC stages) open read-only: **Clone** makes a copy you can
+(the 8 playbooks, the Campaign Studio stages, the SDLC Factory stages) open read-only: **Clone** makes a copy you can
 change. A plan made in the console opens here through "Save plan as flow". The same from the CLI:
 
 ```powershell
@@ -191,10 +191,10 @@ Send the customer its key and the address of `/shop/account`: the page shows its
 connection details, its policy, its usage and the last agent check. With the key as a bearer token the customer
 sees and runs only what it rents, on REST, MCP and A2A alike.
 
-## 9. Agent packs: Campaign Studio and ARM SDLC
+## 9. Agent packs: Campaign Studio and the SDLC Factory
 
 Two packs ship in `config\packs\` and load with the service: Campaign Studio (18 agents, ids `cs_...`) and the
-ARM SDLC Factory (51 agents, ids `arm_...`). They need no installation. What each agent run does is decided per
+SDLC Factory (51 agents, ids `sdlc_...`). They need no installation. What each agent run does is decided per
 run and reported as `runner` in the result:
 
 | Runner | When | What happens |
@@ -215,17 +215,53 @@ Admin → Flows ("Where the agents come from") shows for each pack whether its h
 agents are modelled here. A customer's run never uses the home
 runner: customers get the modelled agent on the model their policy names. Actions that write to another system
 (publish, send, platform changes) come back as a dry run with the step a person has to take, unless the home
-product served them. The ARM SDLC Factory has no run-one-agent API, so its agents are always modelled here.
+product served them. The SDLC Factory has no run-one-agent API, so its agents are always modelled here.
 
-The ARM pack is generated from the factory's own configuration. After the factory's agents, skills or process
+The SDLC Factory's pack is generated from the factory's own configuration. After the factory's agents, skills or process
 change, regenerate it on a machine that has the factory's repository, commit the two files and update the VM:
 
 ```
-python3 scripts/build_pack_arm.py --from <arm-sdlc-factory>/config
+python3 scripts/build_pack_sdlc.py --from <the factory's repository>/config
 ```
 
-`CAF_PACKS_DISABLED=arm_sdlc` (ids separated by commas, or `*`) in `.env` leaves a pack out. The ARM pack carries
-client-specific prompts and sample outputs: keep the GitHub repository private.
+`CAF_PACKS_DISABLED=sdlc_factory` (ids separated by commas, or `*`) in `.env` leaves a pack out.
+
+The pack's instructions and samples name no customer ([AGENT_QUALITY.md](AGENT_QUALITY.md)). The repository still does,
+in two places: the rules that write that customer's estate out of the pack (`src/caf/packs/generalise.py`) and the ids
+the pack had before (`formerly`, below). Keep the GitHub repository private.
+
+### Ids that were renamed
+
+The SDLC Factory's pack, agents and flows carried a customer's name in their ids (`arm_sdlc`, `arm_...`). They are
+`sdlc_factory` and `sdlc_...` now, and the catalog, the tool list and every answer show only those. Each one lists the
+id it had under `formerly` in `config\packs\sdlc_factory.yaml`, and that id keeps working, so nothing has to be changed
+on the day of the update:
+
+| What still names an earlier id | What happens |
+| --- | --- |
+| A caller: a REST path, `agent` or `playbook` in a request, an MCP tool name (`run_arm_...`), an A2A message | It reaches the same agent or flow. The answer, the run's record and the meter carry today's id |
+| A page address somebody kept: the storefront's page for an agent or a flow, the portal's | It opens the same agent's or flow's page, at today's address in the portal |
+| An account's subscription | Read as today's id. The row is written under today's id the next time that subscription is saved |
+| A step of a flow saved in the designer | Read as today's id. The flow is written with today's ids the next time it is saved |
+| A trigger (a schedule, a webhook) | It starts today's flow or agent |
+| `CAF_PACKS_DISABLED=arm_sdlc`, `--pack arm_sdlc`, `?pack=arm_sdlc` | Taken as `sdlc_factory` |
+| Usage lines on the meter | Counted on the agent's one line, under today's id. The rows are not changed |
+| A run's own record: its trace, its line in the run history, what its agents cost (the source of a plan's estimate) | Stays as it was recorded. Estimates for the renamed agents start afresh |
+
+What changes for callers is what they are shown: the ids, and the MCP tool names made from them (`run_sdlc_...`,
+`run_flow_sdlc_...`). A client that keeps its own list of allowed tool names needs the new names added. The 50-step
+release is `sdlc_release_end_to_end`. In each group of the catalog the SDLC Factory's agents now come after Campaign
+Studio's, DocuInsights' and IntelliSight's and before VoyagerAI's, because packs load in file-name order.
+
+An earlier id cannot be given to anything else: a flow or a made agent that asks for one is refused, and a pack that
+gives one the id of another agent does not load.
+
+Going back to the release before this one makes the new ids unknown again: whatever was saved under them in between
+(a subscription, a flow's step, a trigger) names agents that release does not have.
+
+When no caller and no stored record uses the earlier ids any more, set `FORMER = ""` in `scripts/build_pack_sdlc.py`
+and regenerate, or delete the `formerly` lines from the pack. From then on an earlier id is unknown, and
+`tests/test_former_ids.py`, which holds the earlier ids to working, goes with them.
 
 ## DocuInsights on the VM
 

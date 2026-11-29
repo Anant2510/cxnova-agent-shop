@@ -1,7 +1,7 @@
-# What the figures of each ARM SDLC Factory action rest on (see caf.packs.model: basis). The pack itself is generated from the
-# factory's configuration (scripts/build_pack_arm.py), so the classification lives here and survives a regeneration.
+# What the figures of each SDLC Factory action rest on (see caf.packs.model: basis). The pack itself is generated from the
+# factory's configuration (scripts/build_pack_sdlc.py), so the classification lives here and survives a regeneration.
 #
-# The factory has no run-one-agent API: on this layer every ARM agent is modelled. A model can write a spec, a test case or a
+# The factory has no run-one-agent API: on this layer every one of its agents is modelled. A model can write a spec, a test case or a
 # review from what it is given; it cannot run a test suite, scan a build, crawl a site or publish a page. So:
 #   executed  the action runs or changes something. Modelled, it is a DRY RUN: the plan, and no result.
 #   measured  the action reports what a tool observed. Modelled, it may only repeat figures found in its inputs.
@@ -10,72 +10,72 @@
 # An action's own line wins over its agent's `.*` line. A line that names nothing stops the start-up.
 basis:
   executed:
-    - arm_blueswan.ui_regression_run            # test runs: builds, totals, failures
-    - arm_blueswan.compatibility_run
-    - arm_blueswan.marketo_lead_flow_test
-    - arm_blueswan.release_regression
-    - arm_accessibility_validator.wcag_test     # a retest against the rendered pages
-    - arm_quality_digital_workers.tracking_tests
-    - arm_quality_digital_workers.field_presence_tests
-    - arm_devops_runbook.run_pipeline
-    - arm_design_velocity.hifi_mockups          # creates the Figma file
-    - arm_design_velocity.handoff_pack          # exports frames and assets from it
-    - arm_intellisight.build_reporting          # builds the dashboard
-    - arm_sitecore_design_studio.responsive_preview   # renders and measures the preview
-    - arm_sitecore_marketer_mcp.create_test_page      # creates and edits items in Sitecore
-    - arm_sitecore_marketer_mcp.add_components
-    - arm_sitecore_marketer_mcp.wire_datasources
-    - arm_sitecore_marketer_mcp.build_pages
-    - arm_sitecore_marketer_mcp.stage_content
-    - arm_sitecore_marketer_mcp.edit_item
-    - arm_factory_unit_test.run_tests
-    - arm_factory_perf_test.performance_test
-    - arm_factory_vuln_scan.vulnerability_scan
-    - arm_factory_defect_logger.triage_and_log   # logs defects in the tracker
-    - arm_factory_asana_sync.compile_generated_data   # writes the ticket
+    - sdlc_blueswan.ui_regression_run            # test runs: builds, totals, failures
+    - sdlc_blueswan.compatibility_run
+    - sdlc_blueswan.marketo_lead_flow_test
+    - sdlc_blueswan.release_regression
+    - sdlc_accessibility_validator.wcag_test     # a retest against the rendered pages
+    - sdlc_quality_digital_workers.tracking_tests
+    - sdlc_quality_digital_workers.field_presence_tests
+    - sdlc_devops_runbook.run_pipeline
+    - sdlc_design_velocity.hifi_mockups          # creates the Figma file
+    - sdlc_design_velocity.handoff_pack          # exports frames and assets from it
+    - sdlc_intellisight.build_reporting          # builds the dashboard
+    - sdlc_sitecore_design_studio.responsive_preview   # renders and measures the preview
+    - sdlc_sitecore_marketer_mcp.create_test_page      # creates and edits items in Sitecore
+    - sdlc_sitecore_marketer_mcp.add_components
+    - sdlc_sitecore_marketer_mcp.wire_datasources
+    - sdlc_sitecore_marketer_mcp.build_pages
+    - sdlc_sitecore_marketer_mcp.stage_content
+    - sdlc_sitecore_marketer_mcp.edit_item
+    - sdlc_factory_unit_test.run_tests
+    - sdlc_factory_perf_test.performance_test
+    - sdlc_factory_vuln_scan.vulnerability_scan
+    - sdlc_factory_defect_logger.triage_and_log   # logs defects in the tracker
+    - sdlc_factory_asana_sync.compile_generated_data   # writes the ticket
   measured:
-    - arm_intellisight.*                        # analytics baselines, event and tracking validation: observations of the live site
-    - arm_site_auditor.*                        # crawls: issues, broken links, cookies, performance baselines
-    - arm_accessibility_validator.wcag_review   # automated findings on rendered pages
-    - arm_quality_digital_workers.package_evidence   # evidence gathered from the runs
-    - arm_quality_digital_workers.evidence_pack
-    - arm_xops.collect_evidence
-    - arm_sitecore_audience_summary.*           # first-party Sitecore data
-    - arm_sitecore_market_signals.*
-    - arm_sitecore_marketer_mcp.inspect_field   # reads a field from Sitecore
-    - arm_factory_pipeline_quality.*            # reads pipeline, SonarQube, Snyk and ESLint findings
-    - arm_factory_onetrust_classifier.*         # inspects page scripts and cookies
+    - sdlc_intellisight.*                        # analytics baselines, event and tracking validation: observations of the live site
+    - sdlc_site_auditor.*                        # crawls: issues, broken links, cookies, performance baselines
+    - sdlc_accessibility_validator.wcag_review   # automated findings on rendered pages
+    - sdlc_quality_digital_workers.package_evidence   # evidence gathered from the runs
+    - sdlc_quality_digital_workers.evidence_pack
+    - sdlc_xops.collect_evidence
+    - sdlc_sitecore_audience_summary.*           # first-party Sitecore data
+    - sdlc_sitecore_market_signals.*
+    - sdlc_sitecore_marketer_mcp.inspect_field   # reads a field from Sitecore
+    - sdlc_factory_pipeline_quality.*            # reads pipeline, SonarQube, Snyk and ESLint findings
+    - sdlc_factory_onetrust_classifier.*         # inspects page scripts and cookies
   judgement:
-    - arm_sitecore_researcher.*                 # research with no search connected: the model's own knowledge
-    - arm_sitecore_competitor_analyzer.*
-    - arm_factory_evaluator.*                   # a rubric verdict
+    - sdlc_sitecore_researcher.*                 # research with no search connected: the model's own knowledge
+    - sdlc_sitecore_competitor_analyzer.*
+    - sdlc_factory_evaluator.*                   # a rubric verdict
   authored:
-    - arm_front_velocity.*
-    - arm_design_velocity.*
-    - arm_app_velocity.*
-    - arm_brand_auditor.*
-    - arm_quality_digital_workers.*
-    - arm_blueswan.*
-    - arm_localization_validator.*
-    - arm_xtender.*
-    - arm_xops.*
-    - arm_migrate_dxp.*
-    - arm_sitecore_brief_generator.*
-    - arm_sitecore_strategy.*
-    - arm_sitecore_persona_auditor.*
-    - arm_sitecore_design_studio.*
-    - arm_sitecore_structured_extractor.*
-    - arm_sitecore_translator.*
-    - arm_sitecore_content_generator.*
-    - arm_factory_nfr_spec.*
-    - arm_factory_test_case_drafter.*
-    - arm_factory_test_reviewer.*
-    - arm_factory_test_strategy.*
-    - arm_factory_automation_planner.*
-    - arm_factory_automation_scripter.*
-    - arm_factory_code_reviewer.*
-    - arm_factory_tracking_implementer.*
-    - arm_factory_tool_smith.*
+    - sdlc_front_velocity.*
+    - sdlc_design_velocity.*
+    - sdlc_app_velocity.*
+    - sdlc_brand_auditor.*
+    - sdlc_quality_digital_workers.*
+    - sdlc_blueswan.*
+    - sdlc_localization_validator.*
+    - sdlc_xtender.*
+    - sdlc_xops.*
+    - sdlc_migrate_dxp.*
+    - sdlc_sitecore_brief_generator.*
+    - sdlc_sitecore_strategy.*
+    - sdlc_sitecore_persona_auditor.*
+    - sdlc_sitecore_design_studio.*
+    - sdlc_sitecore_structured_extractor.*
+    - sdlc_sitecore_translator.*
+    - sdlc_sitecore_content_generator.*
+    - sdlc_factory_nfr_spec.*
+    - sdlc_factory_test_case_drafter.*
+    - sdlc_factory_test_reviewer.*
+    - sdlc_factory_test_strategy.*
+    - sdlc_factory_automation_planner.*
+    - sdlc_factory_automation_scripter.*
+    - sdlc_factory_code_reviewer.*
+    - sdlc_factory_tracking_implementer.*
+    - sdlc_factory_tool_smith.*
 
 # The factory's agents declare no inputs of their own (the pack is generated from its configuration), so on this layer they
 # had only a request to work from. Every agent takes these two:
@@ -95,19 +95,19 @@ evidence:
 # What the self-test of each agent whose first action reports measurements runs on: a small invented sample (a fictional
 # events site on example.com). None of it describes a real estate.
 selftest:
-  arm_site_auditor:
+  sdlc_site_auditor:
     evidence:
       - {url: "https://www.example.com/events/", status: 200, load_ms: 1840, lcp_ms: 2310, broken_links: 0, title: "Events", tags: [analytics, consent], consent_banner: true}
       - {url: "https://www.example.com/events/tokyo/", status: 200, load_ms: 3920, lcp_ms: 4480, broken_links: 2, title: "", tags: [analytics], consent_banner: false}
       - {url: "https://www.example.com/events/tokyo/agenda", status: 404, load_ms: 310, lcp_ms: null, broken_links: 0, title: "Not found", tags: [], consent_banner: false}
       - {url: "https://www.example.com/events/register", status: 200, load_ms: 2210, lcp_ms: 2890, broken_links: 0, title: "Register", tags: [analytics, consent, forms], consent_banner: true}
-  arm_intellisight:
+  sdlc_intellisight:
     evidence:
       - {page: /events/, event: page_view, expected: true, fired: true, hits_7d: 18420}
       - {page: /events/register, event: form_start, expected: true, fired: true, hits_7d: 2310}
       - {page: /events/register, event: form_submit, expected: true, fired: false, hits_7d: 0}
       - {page: /events/tokyo/, event: video_play, expected: true, fired: true, hits_7d: 640}
-  arm_quality_digital_workers:
+  sdlc_quality_digital_workers:
     evidence:
       suite: "Events hub regression"
       build: "web-482"
@@ -119,29 +119,29 @@ selftest:
         - {id: REG-014, title: "Registration form rejects a valid postcode", severity: high}
         - {id: REG-031, title: "Agenda tab order skips the filter", severity: medium}
         - {id: REG-052, title: "Japanese page shows the English footer", severity: medium}
-  arm_accessibility_validator:
+  sdlc_accessibility_validator:
     evidence:
       - {rule: color-contrast, impact: serious, page: /events/, selector: ".hero .cta", count: 3}
       - {rule: label, impact: critical, page: /events/register, selector: "#postcode", count: 1}
       - {rule: image-alt, impact: serious, page: /events/tokyo/, selector: "img.speaker", count: 7}
       - {rule: heading-order, impact: moderate, page: /events/tokyo/agenda, selector: "h4", count: 2}
-  arm_sitecore_audience_summary:
+  sdlc_sitecore_audience_summary:
     evidence:
       - {segment: "Registered attendees", members: 4210, consented_email: 3890, active_30d: 2740}
       - {segment: "Past attendees, not registered", members: 9630, consented_email: 6120, active_30d: 1180}
       - {segment: "Partners", members: 380, consented_email: 371, active_30d: 290}
-  arm_sitecore_market_signals:
+  sdlc_sitecore_market_signals:
     evidence:
       - {date: "2026-11-10", source: "search trends", signal: "edge AI conference", value: 148, unit: "index, 100 = last year"}
       - {date: "2026-11-12", source: "registrations", signal: "week-on-week registrations", value: -6.5, unit: percent}
       - {date: "2026-11-14", source: "social listening", signal: "mentions of the Tokyo event", value: 920, unit: mentions}
-  arm_factory_pipeline_quality:
+  sdlc_factory_pipeline_quality:
     evidence:
       pipeline: "web build 482"
       eslint: {errors: 3, warnings: 12}
       sonarqube: {bugs: 1, vulnerabilities: 0, code_smells: 14, coverage_pct: 71.4, quality_gate: failed}
       snyk: {critical: 0, high: 1, medium: 4, top: "prototype pollution in a transitive dependency"}
-  arm_factory_onetrust_classifier:
+  sdlc_factory_onetrust_classifier:
     evidence:
       - {name: _ga, domain: .example.com, set_by: "analytics script", expiry_days: 730}
       - {name: OptanonConsent, domain: .example.com, set_by: "consent platform", expiry_days: 365}

@@ -29,8 +29,8 @@ LINK = {"base_url": "https://www.acme-air.example/fares", "channels": ["email"],
 
 
 def shipped() -> tuple[dict, dict]:
-    return (yaml.safe_load((PACKS / "arm_sdlc.yaml").read_text(encoding="utf-8")),
-            json.loads((PACKS / "arm_sdlc.contracts.json").read_text(encoding="utf-8")))
+    return (yaml.safe_load((PACKS / "sdlc_factory.yaml").read_text(encoding="utf-8")),
+            json.loads((PACKS / "sdlc_factory.contracts.json").read_text(encoding="utf-8")))
 
 
 def run(agent_id: str, inputs: dict, *, customer: str | None = None):
@@ -57,17 +57,17 @@ def test_the_shipped_pack_names_no_customer_and_assumes_no_platform(packs):
     assert assumed_platforms(pack) == []           # no generic agent's instructions name a CMS, a consent tool, an analytics suite ...
     assert generalise(pack, contracts) == (pack, contracts)   # the pass has nothing left to do: what is shipped is its fixed point
     # what a model is really shown, per agent and action: the whole prompt, built the way a run builds it
-    loaded = load_packs()["arm_sdlc"]
+    loaded = load_packs()["sdlc_factory"]
     for agent in loaded.agents:
         for action in agent.actions:
             system, user = build_prompt(loaded, agent, action, {"request": "Plan the release"}, RunContext.create().for_agent(agent.id))
             found = FORBIDDEN.search(system + user)
             assert not found, f"{agent.id}.{action.id}: {found.group(0)!r}"
     # a generic agent speaks of roles; an agent that IS a platform's capability keeps that platform's name, and only that
-    front = get_agent("arm_front_velocity").agent_def.skill
+    front = get_agent("sdlc_front_velocity").agent_def.skill
     assert "the customer's web estate" in front.system_prompt and "design-system component" in front.checklist[0]
     assert not PLATFORM_NAMES.search(front.system_prompt + " ".join(front.checklist + front.standards))
-    sitecore = get_agent("arm_sitecore_marketer_mcp").agent_def.skill.system_prompt
+    sitecore = get_agent("sdlc_sitecore_marketer_mcp").agent_def.skill.system_prompt
     assert "SitecoreAI" in sitecore and "the customer's sites" in sitecore.lower() and "Marketo" not in sitecore
     # every agent's typical ask and every flow's sample request are the same neutral release
     assert {a["use_cases"][0] for a in pack["agents"]} == {pack["flows"][0]["inputs"][0]["example"]}
@@ -80,10 +80,10 @@ def test_the_pass_rewrites_instructions_and_samples_and_keeps_bound_platforms():
     said = ("You are FrontVelocity, Coforge's front-end acceleration agent working inside the ARM SDLC Factory for\nArm's Sitecore "
             "(XM Cloud) + Next.js estate built on the ADS v5 design system. Map every UI element to an existing ADS v5 component; name "
             "the Sitecore rendering. Data-layer code pushes events to adobeDataLayer and checks OnetrustActiveGroups first.")
-    out = instruction(said, "arm_front_velocity")
+    out = instruction(said, "sdlc_front_velocity")
     assert out.startswith("You are FrontVelocity, Coforge's front-end acceleration agent working inside the SDLC Factory on the customer's web estate.")
     assert "existing design-system component; name the CMS rendering." in out and "pushes events to the data layer and checks the consent platform's active groups first" in out
-    kept = instruction("Operate SitecoreAI (XM Cloud) capabilities for Arm's web estate; Marketo embeds carry the form id.", "arm_sitecore_forms")
+    kept = instruction("Operate SitecoreAI (XM Cloud) capabilities for Arm's web estate; Marketo embeds carry the form id.", "sdlc_sitecore_forms")
     assert kept == "Operate SitecoreAI (XM Cloud) capabilities for the customer's web estate; marketing-automation embeds carry the form id."
     assert instruction("Arm tracking taxonomy (adobeDataLayer) and the OneTrust consent rule") == "The customer's tracking taxonomy (the data layer) and the consent rule"
     data = {"title": "Arm Tech Symposia 2027 Tokyo", "url": "https://www.arm.com/events/arm-tech-symposia-2027", "kit": "ADS v5",
@@ -91,13 +91,15 @@ def test_the_pass_rewrites_instructions_and_samples_and_keeps_bound_platforms():
     assert sample(data) == {"title": f"{SAMPLE_ORG} Tech Summit 2027 Tokyo", "url": "https://www.solvane.example/events/solvane-tech-summit-2027", "kit": "SDS v3",
                             "build": "https://dev.azure.com/solvane/SolvaneWeb/_build/results?buildId=7", "agent": "arm_site_auditor",
                             "glossary": [SAMPLE_ORG, "Aurora"]}   # the agent's own id is not the customer's name
-    pack = {"pack": {"id": "arm_sdlc", "name": "ARM SDLC Factory", "description": "runs Arm's AI to Z web release process", "context": "x"},
-            "agents": [{"id": "arm_x", "summary": "Checks ADS v5 conformance", "description": "For Arm's web estate", "use_cases": ["Arm Tech Symposia 2027"],
+    pack = {"pack": {"id": "sdlc_factory", "formerly": ["arm_sdlc"], "name": "SDLC Factory", "description": "runs Arm's AI to Z web release process", "context": "x"},
+            "agents": [{"id": "sdlc_x", "formerly": ["arm_x"], "summary": "Checks ADS v5 conformance", "description": "For Arm's web estate", "use_cases": ["Arm Tech Symposia 2027"],
                         "actions": [{"id": "do"}], "skill": {"system_prompt": said, "checklist": ["Use Marketo forms"], "standards": ["SonarQube gate 'Arm Web Way'"]}}],
-            "flows": [{"id": "arm_stage_1", "name": "Arm release · 1. Design", "description": "Steps 1 to 5 of Arm's AI to Z release process",
-                       "steps": [{"id": "s01", "agent": "arm_x", "purpose": "Step 1"}], "inputs": [{"name": "request", "example": "Arm Tech Symposia 2027"}]}]}
-    once = generalise(pack, {"arm_x.do": {"example": {"result": data}}})
-    assert leaks(*once) == [] and generalise(*once) == once and once[0]["pack"]["name"] == "ARM SDLC Factory" and once[0]["agents"][0]["id"] == "arm_x"
+            "flows": [{"id": "sdlc_stage_1", "formerly": ["arm_stage_1"], "name": "Arm release · 1. Design", "description": "Steps 1 to 5 of Arm's AI to Z release process",
+                       "steps": [{"id": "s01", "agent": "sdlc_x", "purpose": "Step 1"}], "inputs": [{"name": "request", "example": "Arm Tech Symposia 2027"}]}]}
+    once = generalise(pack, {"sdlc_x.do": {"example": {"result": data}}})
+    assert leaks(*once) == [] and generalise(*once) == once and once[0]["pack"]["name"] == "SDLC Factory" and once[0]["agents"][0]["id"] == "sdlc_x"
+    # the ids things had before are part of what keeps old callers working: the pass leaves them, and they are no text a customer meets
+    assert (once[0]["pack"]["formerly"], once[0]["agents"][0]["formerly"], once[0]["flows"][0]["formerly"]) == (["arm_sdlc"], ["arm_x"], ["arm_stage_1"])
     assert once[0]["flows"][0]["name"] == "Web release · 1. Design" and once[0]["agents"][0]["skill"]["standards"] == ["The customer's code-quality gate"]
 
 
@@ -106,17 +108,17 @@ def test_a_customers_workspace_reaches_their_agents_and_nobody_elses(packs):
 
     saved = workspace.save("acme", "organisation: Acme Air\nplatforms:\n  cms: Adobe Experience Manager\n  consent: Cookiebot\nthresholds: {lcp_p75_ms: 2200}\n")
     assert sorted(saved) == ["organisation", "platforms", "thresholds"] and workspace.load("acme") == saved
-    theirs, model = run("arm_front_velocity", {"request": "Stories for the fare page"}, customer="acme")
+    theirs, model = run("sdlc_front_velocity", {"request": "Stories for the fare page"}, customer="acme")
     prompt = model.calls[0]["prompt"]
     assert theirs.status == "ok" and "WORKSPACE (the caller's own estate" in prompt and '"cms": "Adobe Experience Manager"' in prompt
     assert theirs.provenance["workspace"] == ["organisation", "platforms", "thresholds"] and "the WORKSPACE" in model.calls[0]["system"]
     # their own versions of this layer's skills are read by the agents that use them; a pack agent is shown only how they sound
     workspace.save("acme", {**saved, "skills": ACME["skills"]})
-    _, model = run("arm_front_velocity", {"request": "Stories for the fare page"}, customer="acme")
+    _, model = run("sdlc_front_velocity", {"request": "Stories for the fare page"}, customer="acme")
     assert '"tone": "Brisk and friendly"' in model.calls[0]["prompt"] and "utm_taxonomy" not in model.calls[0]["prompt"]
     workspace.save("acme", saved)
     for other in ("globex", None):   # another customer, and the operator: neither is shown Acme's estate
-        r, m = run("arm_front_velocity", {"request": "Stories for the fare page"}, customer=other)
+        r, m = run("sdlc_front_velocity", {"request": "Stories for the fare page"}, customer=other)
         assert "Acme" not in m.calls[0]["prompt"] and "WORKSPACE (" not in m.calls[0]["prompt"] and "workspace" not in r.provenance
     for bad in ("- just\n- a list\n", "a sentence", "x: [1, 2"):
         with pytest.raises(ValueError):
@@ -126,7 +128,7 @@ def test_a_customers_workspace_reaches_their_agents_and_nobody_elses(packs):
     assert workspace.clear("acme") is True and workspace.load("acme") == {} and workspace.clear("acme") is False
     # the operator's own runs read the operator's workspace (`caf shop workspace` with no customer named)
     assert workspace.save(None, {"organisation": "Operator Co"}) == workspace.load(workspace.OPERATOR) == {"organisation": "Operator Co"}
-    _, model = run("arm_front_velocity", {"request": "Stories for the fare page"})
+    _, model = run("sdlc_front_velocity", {"request": "Stories for the fare page"})
     assert '"organisation": "Operator Co"' in model.calls[0]["prompt"] and workspace.clear(None) is True
     assert set(workspace.TEMPLATE) >= {"organisation", "sites", "platforms", "standards", "thresholds"}
 

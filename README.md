@@ -2,13 +2,13 @@
 
 **One layer for every CX Nova agent: design a flow on a canvas, publish it, rent it, run it from your tools on the
 model your policy allows.** The layer carries 131 agents: the 28 blueprint agents of the Coforge Agentic Framework
-below, plus six **agent packs**: Campaign Studio (18 agents), the ARM SDLC Factory (51 agents), DocuInsights
+below, plus six **agent packs**: Campaign Studio (18 agents), the SDLC Factory (51 agents), DocuInsights
 (19 agents, document and case intelligence, its own engine running as code), IntelliSight (5 agents, its analytics
 engines running as code), VoyagerAI (8 agents, the airline CX journey) and the two that hand a step outside the layer
 (a tool on an MCP server, an agent that speaks A2A: [docs/OUTSIDE.md](docs/OUTSIDE.md)). Flows are
 composed from any of them in the **orchestration designer** (`/shop/designer`): agents are nodes, a wire means
 "runs after", and the inspector sets what each step is asked to do. 32 flows ship built in (8 playbooks, 4 Campaign
-Studio stages, 9 ARM SDLC stages including the 50-step AI-to-Z release, 4 DocuInsights flows, 2 IntelliSight flows,
+Studio stages, 9 SDLC Factory stages including the 50-step web release, 4 DocuInsights flows, 2 IntelliSight flows,
 4 VoyagerAI journeys, 1 that hands steps outside).
 
 Around that: a storefront with indicative prices, customer accounts with API keys, subscriptions per agent or per
@@ -129,7 +129,7 @@ storefront, REST, MCP, A2A and the console.
 | Pack | Agents | Flows | Where it comes from |
 |---|---|---|---|
 | Campaign Studio (`cs_*`) | 18 | 4 (foresight, variants, checks, brief to measure) | `config/packs/campaign_studio.yaml`, written by hand from the studio's agent catalogue |
-| ARM SDLC Factory (`arm_*`) | 51 | 9 (one per team stage, plus the 50-step AI-to-Z release) | generated: `python3 scripts/build_pack_arm.py --from <factory>/config` |
+| SDLC Factory (`sdlc_*`) | 51 | 9 (one per team stage, plus the 50-step release end to end) | generated: `python3 scripts/build_pack_sdlc.py --from <factory>/config`. Its ids were `arm_*` once: those still work and are listed nowhere ([docs/DEPLOY_VM.md](docs/DEPLOY_VM.md), section 9) |
 | IntelliSight (`is_*`) | 5 | 2 (export to decisions: interpret → dashboard → recommend; ask the data) | `config/packs/intellisight.yaml`; the engines are ported to Python in `src/caf/accelerators/intellisight.py` from the accelerator's own `index.html` (github.com/Anant2510/IntelliSight) and run as **code** |
 | VoyagerAI (`vai_*`) | 8 | 4 (passenger journey, churn prevention, IROPS recovery, airport disruption) | `config/packs/voyagerai.yaml`, written from the eight agents VoyagerAI describes (github.com/Anant2510/VoyagerAI); modelled here, since VoyagerAI's own systems are not connected |
 | DocuInsights (`di_*`) | 19 | 4 (case assessment in fourteen steps; what-if; ask the case; assess, draft and file) | `config/packs/docuinsights.yaml`; the accelerator is its own package, `src/docuinsights` (no dependency on this layer, runs alone with `python -m docuinsights serve`), called as **code** through `src/caf/accelerators/docuinsights.py`; its workbench is mounted at `/docuinsights`. See [docs/DOCUINSIGHTS.md](docs/DOCUINSIGHTS.md) |
@@ -158,7 +158,7 @@ declares and `context`, and answers `{action, runner, summary, result, artifacts
 4. **twin**: with no model (offline), the contract's sample output, marked as a sample.
 
 Actions that change another system (publish, send, platform writes) are marked `needs_home`: unless the home
-product serves them they come back as a dry run with the follow-up a person has to do. The ARM SDLC Factory has no
+product serves them they come back as a dry run with the follow-up a person has to do. The SDLC Factory has no
 run-one-agent API, so its agents are modelled here. VoyagerAI's eight agents (data ingestion, data modelling,
 identity stitching, predictive propensity, 1:1 personalization, content generation, omnichannel activation,
 continuous feedback) are modelled here too: its journeys bind each stage's output into the next (the scored
@@ -308,7 +308,7 @@ reaches the browser. Files the agents produce are downloaded by the browser; the
 
 The hosted console, the designer and the storefront group all 131 agents by the work they do (strategy, analytics, design,
 content, website optimization, engineering, quality, experimentation, compliance, activation, release), the blueprint's
-agents first in each group and a pack's agents beside them with the pack's tag (`CS`, `ARM`, `IS`, `VAI`); the order is
+agents first in each group and a pack's agents beside them with the pack's tag (`CS`, `SDLC`, `IS`, `VAI`); the order is
 `caf.core.spec.CATEGORY_ORDER`. A pack names its tag and each agent's category in its YAML. Blueprint agents run in
 the browser with their model steps on the server; pack agents and pack flows run on the server (`POST
 /agents/{id}/run`) and report `runtime: server` with the runner that served them.
@@ -390,7 +390,7 @@ and the limits of the starter sets: [`docs/AGENT_EVALUATION.md`](docs/AGENT_EVAL
 * **Add a playbook:** edit `config/playbooks.yaml`, or design it in `/shop/designer` and publish it.
 * **Add an agent pack:** add `config/packs/<pack>.yaml` (pack head, `agents:` with their actions, inputs and skill
   prompt, optional `flows:`) and restart. `config/packs/campaign_studio.yaml` is the hand-written reference;
-  `scripts/build_pack_arm.py` shows how to generate one from another product's own configuration. A home adapter
+  `scripts/build_pack_sdlc.py` shows how to generate one from another product's own configuration. A home adapter
   (running an agent inside its own product) is code: see `run_home` in `src/caf/packs/agent.py`. An agent whose
   work is arithmetic rather than judgement declares `code: module:function`; the function takes
   `(action_id, inputs, ctx)` and returns `{"summary", "result", "artifacts"?}` (`src/caf/accelerators/intellisight.py`

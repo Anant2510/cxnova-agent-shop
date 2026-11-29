@@ -209,7 +209,7 @@ def test_what_the_model_writes_is_checked_by_arithmetic(packs):
 
 def test_every_result_says_what_its_figures_rest_on(packs):
     ran = {"summary": "Load test passed.", "result": {"p95_ms": 412, "passed": True}, "checks": []}
-    r, model = run("arm_factory_perf_test", {"request": "Run a load test on checkout"}, reply=ran)
+    r, model = run("sdlc_factory_perf_test", {"request": "Run a load test on checkout"}, reply=ran)
     assert r.status == "degraded" and r.output["dry_run"] is True and r.provenance["basis"] == "executed"
     assert "THIS IS A DRY RUN" in model.calls[0]["system"] and any("Nothing was run or changed" in x for x in r.provenance["degraded_reasons"])
     judged = {"summary": "Scored.", "result": {"score": 71}, "checks": []}

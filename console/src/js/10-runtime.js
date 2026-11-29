@@ -6,7 +6,7 @@ const CAF = (window.CAF = {
   version: "1.0.0",
   boot: null, catalog: {}, order: [], skills: {}, playbooks: {}, planner: {}, schemas: {},
   impl: {}, health: {}, runs: [], listeners: new Set(),
-  remote: {}, packs: [],   // hosted console: agents of the agent packs (Campaign Studio, ARM SDLC ...) run on the server
+  remote: {}, packs: [],   // hosted console: agents of the agent packs (Campaign Studio, SDLC Factory ...) run on the server
   // the registry groups every agent (blueprint and packs alike) by the work it does; the list is filled from the catalog's
   // order (caf.core.spec.CATEGORY_ORDER) at init, so one order holds across the console, the designer and the storefront
   categories: [],

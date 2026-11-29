@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Builds config/packs/arm_sdlc.yaml (+ arm_sdlc.contracts.json) from the ARM SDLC Factory's own configuration, and makes it
-generic on the way in (caf.packs.generalise): the factory's configuration is written for one customer's estate, the catalog
-is not. The build stops if any customer-specific text is left.
+"""Builds config/packs/sdlc_factory.yaml (+ sdlc_factory.contracts.json) from the SDLC Factory's own configuration, and makes
+it generic on the way in (caf.packs.generalise): the factory's configuration is written for one customer's estate, the
+catalog is not. The build stops if any customer-specific text is left.
 
-    python3 scripts/build_pack_arm.py --from /path/to/arm-sdlc-factory/config
+    python3 scripts/build_pack_sdlc.py --from <the factory's repository>/config
+
+The pack, its agents and its flows carry no customer's name in their ids (`sdlc_...`). They had one once (`arm_...`): each
+lists that earlier id under `formerly`, so whoever still calls or holds it reaches the same agent or flow (caf.packs.model).
 
 Reads the factory's agents.yaml (the 51 agents), skills/*.yaml (each agent's system prompt, checklist and standards),
 agent-contracts.json (what every agent action hands on, with a sample) and process/arm-ai-to-z.yaml (the 8 teams and
@@ -45,7 +48,8 @@ FAMILY = {"coforge": "CX Nova accelerators", "sitecore": "SitecoreAI agents and 
 TIER = {"smart": "balanced", "fast": "fast", "judge": "pro"}
 SAMPLE_REQUEST = ("Arm Tech Symposia 2027: the event hub pages on the Arm events site (SitecoreAI XM Cloud with Next.js on ADS v5), in English "
                   "and Japanese, with Cvent registration, Marketo forms, OneTrust consent and Adobe Analytics tracking; go-live in six weeks.")
-PREFIX = "arm_"
+PREFIX = "sdlc_"
+FORMER = "arm_"   # what these ids began with before: written under `formerly`, never shown. Set it to "" once nobody uses them
 
 
 def trim(value, depth=0, max_str=220, max_items=2):
@@ -64,6 +68,11 @@ def trim(value, depth=0, max_str=220, max_items=2):
 
 def human(action: str) -> str:
     return action.replace("_", " ").capitalize()
+
+
+def earlier(name: str) -> dict:
+    """`formerly: [<the id this had before>]`, for the pack, an agent or a flow; nothing once FORMER is empty."""
+    return {"formerly": [FORMER + name]} if FORMER else {}
 
 
 def main() -> None:
@@ -98,7 +107,8 @@ def main() -> None:
                 entry["needs_home"] = True
             actions.append(entry)
         agents.append({
-            "id": PREFIX + a["id"], "home_id": a["id"], "name": a["name"], "accelerator": FAMILY.get(a["family"], a["family"]), "family": a["family"],
+            "id": PREFIX + a["id"], **earlier(a["id"]), "home_id": a["id"], "name": a["name"], "accelerator": FAMILY.get(a["family"], a["family"]),
+            "family": a["family"],
             "category": CATEGORY.get(a["id"], "engineering"), "tier": TIER.get(a.get("model", "smart"), "balanced"),
             "summary": a["summary"], "description": " ".join(str(skill.get("purpose") or a["summary"]).split()),
             "keywords": [k for k in re.split(r"[^a-z0-9]+", a["name"].lower()) if len(k) > 3][:6], "guardrails": a.get("guardrails") or [],
@@ -154,7 +164,8 @@ def main() -> None:
                 flow_steps.append({"id": sid(s, short), "agent": PREFIX + sp["id"], "purpose": f"Step {s['number']} (specialist): {human(sp['action'])}",
                                    "inputs": {"action": sp["action"]}, "needs": [sid(s)]})
         if flow_steps:
-            flows.append({"id": f"arm_stage_{team['order']}_{team['id']}", "name": f"Arm release · {team['order']}. {team['name']}", "stage": team["name"],
+            flows.append({"id": f"{PREFIX}stage_{team['order']}_{team['id']}", **earlier(f"stage_{team['order']}_{team['id']}"),
+                          "name": f"Arm release · {team['order']}. {team['name']}", "stage": team["name"],
                           "description": f"{team.get('objective') or team['name']} Steps {team_steps[0]['number']} to {team_steps[-1]['number']} of Arm's "
                                          f"AI to Z release process: each step's lead agent, then its specialists in parallel.",
                           "inputs": request_input, "steps": ordered(flow_steps)})
@@ -165,7 +176,7 @@ def main() -> None:
             continue
         whole.append({"id": sid(s), "agent": PREFIX + ags[0]["id"], "purpose": f"{by_id[s['id']]['team']} · step {s['number']}: {s['title']}",
                       "inputs": {"action": ags[0]["action"]}, "needs": [sid(by_id[d]) for d in s.get("depends_on") or [] if step_agents(by_id[d])]})
-    flows.append({"id": "arm_ai_to_z_release", "name": "Arm release · AI to Z, end to end", "stage": "All 8 teams",
+    flows.append({"id": f"{PREFIX}release_end_to_end", **earlier("ai_to_z_release"), "name": "Arm release · AI to Z, end to end", "stage": "All 8 teams",
                   "description": f"Arm's whole AI to Z release process, {len(whole)} of its 50 steps led by an agent, in the order the process "
                                  f"gives them: from design through requirements, development, QA, build, reporting and production to release. "
                                  f"Each step is its lead agent; the per-team flows add the specialists.",
@@ -173,11 +184,11 @@ def main() -> None:
 
     pack = {
         "pack": {
-            "id": "arm_sdlc", "name": "ARM SDLC Factory", "product": "ARM SDLC Factory", "tag": "ARM",
+            "id": "sdlc_factory", **earlier("sdlc"), "name": "SDLC Factory", "product": "SDLC Factory", "tag": "SDLC",
             "description": f"The {len(agents)} agents of the ARM SDLC Factory, which runs Arm's AI to Z web release process (8 teams, 50 steps): the "
                            "CX Nova accelerators, the factory's own agents, the SitecoreAI agents and platform APIs it drives, and the controlled "
                            "DevOps runbook; with the release process as flows.",
-            "color": "#0f7a4a", "source": "generated by scripts/build_pack_arm.py from the factory's agents.yaml, skills, agent contracts and process",
+            "color": "#0f7a4a", "source": "generated by scripts/build_pack_sdlc.py from the factory's agents.yaml, skills, agent contracts and process",
             "context": "In this layer, the context pack your instructions mention is what you are given below: the REQUEST, the INPUTS, the CONTEXT "
                        "and the UPSTREAM WORK of earlier steps. Workspace facts that are not there are unknown: say so in a check with status warn "
                        "instead of assuming Arm's.",
@@ -195,10 +206,10 @@ def main() -> None:
     left = leaks(pack, pack_contracts) + assumed_platforms(pack)
     if left:   # the factory's configuration gained a name the rules do not know: add a rule, do not ship it
         raise SystemExit("customer-specific text is left in the pack; add a rule to caf/packs/generalise.py:\n  " + "\n  ".join(left[:20]))
-    (out / "arm_sdlc.yaml").write_text(dump(pack), encoding="utf-8")
-    (out / "arm_sdlc.contracts.json").write_text(json.dumps(pack_contracts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (out / "sdlc_factory.yaml").write_text(dump(pack), encoding="utf-8")
+    (out / "sdlc_factory.contracts.json").write_text(json.dumps(pack_contracts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{len(agents)} agents, {sum(len(a['actions']) for a in agents)} actions, {len(flows)} flows "
-          f"({', '.join(str(len(f['steps'])) for f in flows)} steps) -> {out / 'arm_sdlc.yaml'}")
+          f"({', '.join(str(len(f['steps'])) for f in flows)} steps) -> {out / 'sdlc_factory.yaml'}")
 
 
 if __name__ == "__main__":

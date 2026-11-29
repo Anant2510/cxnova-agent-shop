@@ -28,6 +28,7 @@ def probe_agent(agent_id: str, ctx: RunContext) -> dict[str, Any]:
         return {"agent_id": agent_id, "name": agent_id, "category": "-", "kind": "-", "live": False, "status": "not_registered",
                 "summary": "", "error": "not registered", "checks": {}, "degraded_reasons": [], "llm_calls": 0, "graph_nodes": [],
                 "duration_ms": round((time.perf_counter() - t0) * 1000, 1)}
+    agent_id = agent.spec.id   # today's id, when the agent was asked for by one it had before
     try:
         # hold_actions: a probe publishes and sends nothing of its sample, on a server set to CAF_AUTO_APPROVE too
         result = agent.run(agent.selftest_input(), ctx, options={"auto_approve": False, "probe": True, "hold_actions": True})

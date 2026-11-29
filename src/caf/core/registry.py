@@ -92,13 +92,30 @@ def load_agents() -> None:
                 seen.add(aid)
                 register(cls)
                 _PACK_ORDER[aid] = i
+            from ..packs.model import former_ids
+
+            taken = sorted(set(former_ids()["agent"]) & set(_CLASSES))
+            if taken:   # a call by that id would reach one of two agents
+                raise ValueError(f"'{taken[0]}' is an agent's id and, in config/packs, the earlier id (formerly) of another agent")
             _LOADED = True
         finally:
             _LOADING = False
 
 
-def get_agent(agent_id: str) -> BaseAgent:
+def current_agent_id(agent_id: str | None) -> str | None:
+    """The id an agent goes by today. A pack agent that was renamed lists its earlier ids (`formerly`, caf.packs.model):
+    one of those gives the agent's current id; any other id, known or not, comes back as it is."""
     load_agents()
+    if agent_id in _CLASSES:
+        return agent_id
+    from ..packs.model import former_ids
+
+    return former_ids()["agent"].get(agent_id, agent_id)
+
+
+def get_agent(agent_id: str) -> BaseAgent:
+    """The agent with this id, or with this earlier id (an agent that was renamed still answers to the id it had)."""
+    agent_id = current_agent_id(agent_id) or agent_id
     with _LOCK:
         if agent_id not in _CLASSES:
             raise KeyError(f"Unknown agent '{agent_id}'. Known: {sorted(_CLASSES)}")

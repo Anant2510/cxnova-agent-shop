@@ -11,7 +11,7 @@ import json
 import pytest
 from pydantic import BaseModel, Field
 
-PACKS = ("voyagerai", "intellisight", "campaign_studio", "arm_sdlc")
+PACKS = ("voyagerai", "intellisight", "campaign_studio", "sdlc_factory")
 CRAWL = "url,status,load_ms,broken_links\nhttps://www.example.com/a,200,1840,0\nhttps://www.example.com/b,404,300,0\nhttps://www.example.com/c,200,5200,4\n"
 
 
@@ -145,16 +145,16 @@ def test_a_customers_failed_model_call_is_a_failure_never_a_sample(packs):
 
 
 def test_a_measuring_agent_reports_what_was_observed_or_refuses(packs):
-    alone, _ = run("arm_site_auditor", {"request": "Audit the events estate"})
+    alone, _ = run("sdlc_site_auditor", {"request": "Audit the events estate"})
     assert alone.status == "error" and "cannot do Estate audit on a request alone" in alone.error and "`evidence`" in alone.error
-    fed, model = run("arm_site_auditor", {"request": "Audit the events estate", "evidence": CRAWL}, mode="good")
+    fed, model = run("sdlc_site_auditor", {"request": "Audit the events estate", "evidence": CRAWL}, mode="good")
     assert fed.status == "ok" and fed.provenance["basis"] == "measured" and fed.provenance["evidence"] == ["evidence"]
     assert fed.provenance["inputs"]["records"] == {"evidence": 3}   # the CSV was parsed into rows, and the model was shown them
     assert "https://www.example.com/c" in model.calls[0]["prompt"] and "YOU CANNOT MEASURE OR OBSERVE ANYTHING" in model.calls[0]["system"]
-    in_flow, _ = run("arm_site_auditor", {"request": "Audit the events estate"}, mode="good", flow_steps=5)   # an earlier step may carry it
+    in_flow, _ = run("sdlc_site_auditor", {"request": "Audit the events estate"}, mode="good", flow_steps=5)   # an earlier step may carry it
     assert in_flow.status == "degraded" and any(r.startswith("not measured:") for r in in_flow.provenance["degraded_reasons"])
     # every ARM agent can be handed material to work on; before, it had a request and nothing else
-    written, model = run("arm_front_velocity", {"request": "Turn these requirements into stories", "material": "REQ-1 The hub lists events by region.\nREQ-2 A visitor can register in two steps."}, mode="good")
+    written, model = run("sdlc_front_velocity", {"request": "Turn these requirements into stories", "material": "REQ-1 The hub lists events by region.\nREQ-2 A visitor can register in two steps."}, mode="good")
     assert written.status == "ok" and "REQ-2 A visitor can register in two steps." in model.calls[0]["prompt"]
 
 

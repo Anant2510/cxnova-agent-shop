@@ -48,7 +48,11 @@ def _print(obj: Any, as_json: bool = True) -> None:
 
 def cmd_agents(args: argparse.Namespace) -> int:
     from .config import get_settings
-    from .core import catalog
+    from .core import catalog, current_agent_id
+    from .packs.model import current_pack_id
+
+    if getattr(args, "pack", None) or getattr(args, "agent", None):   # a pack or an agent that was renamed is still found by the id it had
+        args.pack, args.agent = current_pack_id(args.pack), [current_agent_id(a) for a in args.agent or []]
 
     if getattr(args, "what", None) == "certify":   # caf agents certify: every agent through the battery (caf.certify)
         from .certify import certify, render
@@ -901,7 +905,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_models)
     p = sub.add_parser("health"); p.add_argument("--live", action="store_true", help="probe with the configured model provider")
     p.add_argument("--fast", action="store_true", help="with --live: run every model step on the fast tier (cheaper, quicker)")
-    p.add_argument("--packs", action="store_true", help="probe the pack agents too (Campaign Studio, ARM SDLC Factory ...): one model call each when live")
+    p.add_argument("--packs", action="store_true", help="probe the pack agents too (Campaign Studio, SDLC Factory ...): one model call each when live")
     p.add_argument("--only", help="comma-separated agent ids to probe")
     p.add_argument("--json", action="store_true"); p.set_defaults(fn=cmd_health)
     p = sub.add_parser("serve", help="REST + MCP + A2A service")

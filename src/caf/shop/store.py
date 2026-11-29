@@ -82,6 +82,39 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+def todays_id(kind: str, item_id: str) -> str:
+    """Today's id for a stored one of this kind (agent, flow). An agent or a flow that was renamed (a pack's `formerly`, caf.packs.model) stays in
+    these records under the id it had when the record was written; whoever reads one gets the id it goes by now."""
+    from ..packs.model import former_ids
+
+    return former_ids().get(kind, {}).get(item_id, item_id)
+
+
+def earlier_ids(kind: str, item_id: str) -> list[str]:
+    """The ids `item_id` had before, if it was renamed."""
+    from ..packs.model import former_ids
+
+    return [old for old, now in former_ids().get(kind, {}).items() if now == item_id]
+
+
+USAGE_SUMS = ("runs", "ok_runs", "llm_calls", "input_tokens", "output_tokens", "duration_ms", "cost_usd")
+
+
+def under_todays_ids(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Usage lines per agent, with an agent that was renamed on one line: what ran under its earlier id and what has run
+    since are the same agent's runs. The rows themselves are not changed."""
+    merged: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for line in lines:
+        line = {**line, "agent_id": todays_id("agent", line["agent_id"])}
+        key = (line["customer_id"], line["agent_id"], line["run_mode"])
+        if key in merged:
+            for name in USAGE_SUMS:
+                merged[key][name] = (merged[key][name] or 0) + (line[name] or 0)
+        else:
+            merged[key] = line
+    return sorted(merged.values(), key=lambda r: (r["customer_id"], -r["runs"]))   # as the query orders them: by account, most runs first
+
+
 def _next_month(month: str) -> str:
     """The first day of the month after YYYY-MM."""
     year, mon = int(month[:4]), int(month[5:7])
@@ -309,9 +342,11 @@ class ShopStore:
                     raise ShopError("subscription kind must be agent, flow or all")
                 if kind == "playbook":
                     kind = "flow"
-                item_id = str(item.get("item_id") or ("*" if kind == "all" else ""))
+                item_id = todays_id(kind, str(item.get("item_id") or ("*" if kind == "all" else "")))
                 if not item_id:
                     raise ShopError("subscription needs item_id")
+                for old in earlier_ids(kind, item_id):   # the same item, rented under the id it had: this entry takes its place
+                    db.execute("DELETE FROM subscriptions WHERE customer_id=? AND kind=? AND item_id=?", (customer_id, kind, old))
                 db.execute("INSERT OR REPLACE INTO subscriptions(customer_id,kind,item_id,starts_at,ends_at,status,created_at) "
                            "VALUES(?,?,?,?,?,?,?)", (customer_id, kind, item_id, item.get("starts_at") or ts, item.get("ends_at"),
                                                    item.get("status") or "active", ts))
@@ -327,6 +362,7 @@ class ShopStore:
         today = now_iso()
         for r in rows:
             d = dict(r)
+            d["item_id"] = todays_id(d["kind"], d["item_id"])   # rented under an id that was renamed since: it is that item
             d["current"] = d["status"] == "active" and (not d["ends_at"] or d["ends_at"] >= today[:10])
             if not active_only or d["current"]:
                 out.append(d)
@@ -444,7 +480,7 @@ class ShopStore:
                               f"SUM(llm_calls) AS llm_calls, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, "
                               f"SUM(duration_ms) AS duration_ms, SUM(cost_usd) AS cost_usd FROM usage WHERE {' AND '.join(where)} "
                               f"GROUP BY customer_id, agent_id, run_mode ORDER BY customer_id, runs DESC", params).fetchall()
-        lines = [dict(r) for r in rows]
+        lines = under_todays_ids([dict(r) for r in rows])
         for r in lines:
             r["cost_usd"] = round(float(r.get("cost_usd") or 0), 6)
             # what a run that worked cost, the runs that did not included: the spend divided by the outcomes it bought
@@ -535,7 +571,7 @@ class ShopStore:
                 rows = db.execute("SELECT * FROM usage WHERE customer_id=? ORDER BY id DESC LIMIT ?", (customer_id, limit)).fetchall()
             else:
                 rows = db.execute("SELECT * FROM usage ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-        return [dict(r) for r in rows]
+        return [{**dict(r), "agent_id": todays_id("agent", r["agent_id"])} for r in rows]
 
     # ------------------------------------------------------------------------------- access requests
     def add_request(self, *, name: str, email: str, company: str = "", items: list[str] | None = None, run_mode: str = "",

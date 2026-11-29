@@ -28,6 +28,10 @@ generated from another product's configuration, so a regeneration does not lose 
                 and passes back the answer, and vouches for none of it
 
 See caf.quality for the audit that holds every pack to this, and docs/AGENT_QUALITY.md.
+
+An id that was renamed keeps working. A pack, an agent or a flow lists the ids it had before under `formerly`; each of
+them is still taken wherever an id is accepted or was stored (a call, a subscription, a saved flow's step, a trigger,
+CAF_PACKS_DISABLED), and none of them is listed anywhere: the catalog, the tool list and every answer carry today's id.
 """
 
 from __future__ import annotations
@@ -97,8 +101,17 @@ class PackSkill(BaseModel):
     standards: list[str] = Field(default_factory=list)
 
 
+def _former(ids: list[str], what: str) -> list[str]:
+    for old in ids:
+        if not AGENT_ID.match(str(old)):
+            raise ValueError(f"{what}: an earlier id is lowercase letters, digits and '_', not '{old}'")
+    return ids
+
+
 class PackAgent(BaseModel):
     id: str
+    formerly: list[str] = Field(default_factory=list, description="the ids the agent had before it was renamed: each still works wherever an agent "
+                                                                    "id is accepted or was stored, and none is listed anywhere")
     home_id: str = Field(default="", description="the agent's id in the product it comes from")
     name: str
     accelerator: str = ""
@@ -138,6 +151,11 @@ class PackAgent(BaseModel):
         if not AGENT_ID.match(v):
             raise ValueError(f"pack agent id '{v}': lowercase letters, digits and '_'")
         return v
+
+    @field_validator("formerly")
+    @classmethod
+    def _formerly(cls, v: list[str]) -> list[str]:
+        return _former(v, "pack agent")
 
     def action(self, action_id: str | None) -> PackAction:
         if action_id:
@@ -181,6 +199,7 @@ class PackFlowStep(BaseModel):
 
 class PackFlow(BaseModel):
     id: str
+    formerly: list[str] = Field(default_factory=list, description="the ids the flow had before it was renamed: each still runs it, and none is listed")
     name: str
     description: str = ""
     inputs: list[dict[str, Any]] = Field(default_factory=list)
@@ -188,12 +207,19 @@ class PackFlow(BaseModel):
     triggers: list[str] = Field(default_factory=list)
     stage: str = ""
 
+    @field_validator("formerly")
+    @classmethod
+    def _formerly(cls, v: list[str]) -> list[str]:
+        return _former(v, "pack flow")
+
 
 class Pack(BaseModel):
     id: str
+    formerly: list[str] = Field(default_factory=list, description="the ids the pack had before it was renamed: CAF_PACKS_DISABLED, `?pack=` and "
+                                                                    "`--pack` still take them")
     name: str
     product: str = ""
-    tag: str = Field(default="", description="two to four letters shown next to the pack's agents in the catalog (CS, ARM ...)")
+    tag: str = Field(default="", description="two to four letters shown next to the pack's agents in the catalog (CS, SDLC ...)")
     description: str = ""
     color: str = ""
     source: str = Field(default="", description="where the pack was generated from")
@@ -203,6 +229,11 @@ class Pack(BaseModel):
     home: PackHome | None = None
     agents: list[PackAgent] = Field(default_factory=list)
     flows: list[PackFlow] = Field(default_factory=list)
+
+    @field_validator("formerly")
+    @classmethod
+    def _formerly(cls, v: list[str]) -> list[str]:
+        return _former(v, "pack")
 
     def summary(self) -> dict[str, Any]:
         home = self.home
@@ -297,6 +328,7 @@ def _load_pack(path: Path) -> Pack:
 def load_packs() -> dict[str, Pack]:
     """Every pack under config/packs, by id, in file-name order. A pack that does not parse stops the start-up:
     a catalog that silently lost a product's agents would be worse."""
+    global _RENAMED
     packs: dict[str, Pack] = {}
     disabled = {p.strip() for p in (os.environ.get("CAF_PACKS_DISABLED") or "").split(",") if p.strip()}
     for folder, products in ((packs_dir(), True), (made_packs_dir(), False)):   # the products' packs, then the ones made here
@@ -304,12 +336,46 @@ def load_packs() -> dict[str, Pack]:
             continue
         for path in sorted(folder.glob("*.yaml")):
             pack = _load_pack(path)
-            if pack.id in disabled or ("*" in disabled and products):   # '*' switches the product packs off; made agents stay
+            # '*' switches the product packs off; made agents stay. A pack that was renamed is still switched off by its earlier id
+            if pack.id in disabled or disabled & set(pack.formerly) or ("*" in disabled and products):
                 continue
             if pack.id in packs:
                 raise ValueError(f"pack id '{pack.id}' is defined twice ({path.name})")
             packs[pack.id] = pack
+    _RENAMED = _renamed(packs)   # put in place whole, so a reader never meets half a table
     return packs
+
+
+_RENAMED: dict[str, dict[str, str]] = {}   # what the packs loaded last declare under `formerly` (see former_ids)
+
+
+def _renamed(packs: dict[str, Pack]) -> dict[str, dict[str, str]]:
+    """{"pack": {earlier id: today's}, "agent": {...}, "flow": {...}}. An earlier id that is also somebody's id today, or
+    that two of them claim, stops the start-up: a call by that id would reach one of two things."""
+    out: dict[str, dict[str, str]] = {"pack": {}, "agent": {}, "flow": {}}
+    today = {"pack": set(packs), "agent": {a.id for p in packs.values() for a in p.agents}, "flow": {f.id for p in packs.values() for f in p.flows}}
+    for pack in packs.values():
+        declared = [("pack", pack.id, pack.formerly)] + [("agent", a.id, a.formerly) for a in pack.agents] + [("flow", f.id, f.formerly) for f in pack.flows]
+        for kind, now, earlier in declared:
+            for old in earlier:
+                if old in today[kind] or out[kind].get(old, now) != now:
+                    raise ValueError(f"config/packs: '{old}' is given as an earlier id of the {kind} '{now}' and is also the id, or an earlier "
+                                     f"id, of another {kind}")
+                out[kind][old] = now
+    return out
+
+
+def former_ids() -> dict[str, dict[str, str]]:
+    """The ids that were renamed, by kind: {"pack": {earlier id: today's}, "agent": {...}, "flow": {...}}, as the loaded
+    packs declare them (`formerly`). An earlier id keeps working wherever an id is accepted or was stored; today's id is
+    the only one that is ever listed or written."""
+    load_packs()
+    return _RENAMED
+
+
+def current_pack_id(pack_id: str | None) -> str | None:
+    """The id a pack goes by today: a renamed pack's earlier id gives its current one, any other id comes back as it is."""
+    return former_ids()["pack"].get(pack_id, pack_id) if pack_id else pack_id
 
 
 def pack_of_agent(agent_id: str) -> tuple[Pack, PackAgent] | None:

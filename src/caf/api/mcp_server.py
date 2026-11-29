@@ -188,6 +188,24 @@ class ShopMCPServer(_Server):  # type: ignore[misc,valid-type]
         rank = {name: i for i, name in enumerate(GENERIC_TOOLS)}
         return sorted(tools, key=lambda t: (rank.get(t.name, len(rank)), t.name))
 
+    async def call_tool(self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+        """A client that kept the tool name of an agent or a flow that was renamed since goes on working: the call
+        reaches today's tool, with the same checks. Only today's names are listed."""
+        return await super().call_tool(todays_tool(name), arguments, *args, **kwargs)
+
+
+def todays_tool(name: str) -> str:
+    """run_<agent id> and run_flow_<flow id> as they are named today, for a name made from an earlier id
+    (caf.packs.model.former_ids). Any other name comes back as it is."""
+    from ..packs.model import former_ids
+
+    former = former_ids()
+    if name.startswith("run_flow_") and name[len("run_flow_"):] in former["flow"]:
+        return "run_flow_" + former["flow"][name[len("run_flow_"):]]
+    if name.startswith("run_") and name[len("run_"):] in former["agent"]:
+        return "run_" + former["agent"][name[len("run_"):]]
+    return name
+
 
 def build_mcp(orchestrator: Any = None) -> Any:
     from ..orchestrator import Orchestrator

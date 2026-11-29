@@ -25,12 +25,12 @@ from typing import Any, Callable
 import yaml
 
 from ..config import Settings
-from ..core import LLM, RunContext, all_agents, catalog, expected_agent_ids, get_agent, new_run_id
+from ..core import LLM, RunContext, all_agents, catalog, current_agent_id, expected_agent_ids, get_agent, new_run_id
 from ..core.budget import Budget, lowest
 from ..core.pricing import Pricing, money
 from ..core.security import service_settings
 from ..notify import Notifier
-from ..orchestrator.playbooks import Playbook, StepDef, builtin_playbooks, set_extra_source
+from ..orchestrator.playbooks import Playbook, StepDef, builtin_playbooks, current_flow_id, set_extra_source
 from . import context as shop_context
 from .flows import Flow, FlowInput, FlowStep, flow_from_playbook, now_iso, validate_flow
 from .identity import Identity, role_can
@@ -155,7 +155,8 @@ class ShopService:
         return self.entitled_flows(customer)
 
     def require_entitled(self, customer: dict[str, Any] | None, agent_id: str) -> None:
-        if customer is not None and agent_id not in self.entitled_agents(customer):
+        """An agent called by an id it had before it was renamed is the agent that is rented under its id today."""
+        if customer is not None and current_agent_id(agent_id) not in self.entitled_agents(customer):
             raise ShopError(f"'{agent_id}' is not in your subscription. Subscribed agents: "
                             f"{', '.join(sorted(self.entitled_agents(customer))) or 'none'}", 403)
 
@@ -166,7 +167,7 @@ class ShopService:
         if customer is not None:
             if not flow.published:
                 raise ShopError(f"flow '{flow_id}' is not published", 404)
-            if flow_id not in self.entitled_flows(customer):
+            if flow.id not in self.entitled_flows(customer):   # flow.id: the flow may have been asked for by an earlier id
                 raise ShopError(f"flow '{flow_id}' is not in your subscription. Subscribed flows: "
                                 f"{', '.join(self.entitled_flows(customer)) or 'none'}", 403)
         return flow
@@ -554,6 +555,8 @@ class ShopService:
         return builtin + custom
 
     def flow(self, flow_id: str) -> Flow | None:
+        """The flow with this id, or with this earlier id (a pack's flow that was renamed still answers to the id it had)."""
+        flow_id = current_flow_id(flow_id) or flow_id
         pb = builtin_playbooks().get(flow_id)
         if pb is not None:
             return flow_from_playbook(pb)
@@ -579,6 +582,8 @@ class ShopService:
             raise ShopError(f"invalid flow: {exc}", 400) from exc
         if flow.id in builtin_playbooks():
             raise ShopError(f"'{flow.id}' is a built-in flow; clone it under another id to change it", 409)
+        if current_flow_id(flow.id) != flow.id:   # whoever still calls that id means the built-in flow
+            raise ShopError(f"'{flow.id}' is the earlier id of the built-in flow '{current_flow_id(flow.id)}', and still runs it; choose another id", 409)
         problems = validate_flow(flow)
         if problems:
             raise ShopError("flow has problems: " + "; ".join(problems), 400)
@@ -660,6 +665,7 @@ class ShopService:
         ``wait``: None runs the flow on this thread; seconds run it on the orchestrator's worker pool and return the
         run as it stands after at most that long. Every step is metered once, when the run settles."""
         flow = self.require_entitled_flow(customer, flow_id)
+        flow_id = flow.id   # today's id, whichever the caller used
         inputs = dict(inputs or {})
         missing = [i.name for i in flow.inputs if i.required and inputs.get(i.name) in (None, "", [], {})]
         if missing:
@@ -680,6 +686,7 @@ class ShopService:
         flow = self.flow(flow_id)
         if flow is None:
             raise ShopError(f"unknown flow '{flow_id}'", 404)
+        flow_id = flow.id   # today's id, whichever the caller used
         shared = {**self.sample_inputs(flow), **(inputs or {})}
         allowed = (self.entitled_agents(customer) | set(flow.agents())) if customer is not None else None
         ctx = self.context_for(customer, run_id=new_run_id(f"flowtest-{flow_id[:12]}"), surface="check", allowed_agents=allowed)
@@ -743,6 +750,7 @@ class ShopService:
         from ..core.model_router import get_router
 
         agent = get_agent(agent_id)
+        agent_id = agent.spec.id   # today's id, whichever the caller used
         desc = agent.describe()
         router = get_router(self.settings)
         steps = [r for r in router.table([agent]) if r["agent"] == agent_id]

@@ -110,9 +110,10 @@ def _heuristic(goal: str, rows: list[dict[str, Any]]) -> Feasibility:
 
 def _clean(feas: Feasibility, rows: list[dict[str, Any]]) -> Feasibility:
     from .core.registry import all_agents
+    from .packs.model import former_ids
 
     step_ids = {r["id"] for r in rows}
-    taken = {a.spec.id for a in all_agents()}
+    taken = {a.spec.id for a in all_agents()} | set(former_ids()["agent"])   # an id an agent had before still reaches that agent
     cats = {c.value for c in Category}
     reqs = []
     for i, r in enumerate(feas.requirements[:30]):

@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..core import vault
 from ..notify import SIGNATURE, verify
-from .store import ShopError, now_iso
+from .store import ShopError, now_iso, todays_id
 
 KINDS = ("schedule", "webhook")
 TARGETS = ("flow", "agent")
@@ -157,6 +157,7 @@ class Triggers:
     def _row(self, row: Any) -> dict[str, Any]:
         out = dict(row)
         out.pop("secret", None)
+        out["target_id"] = todays_id(out["target_kind"], out["target_id"])   # made before its flow or agent was renamed: it starts that one
         try:
             out["inputs"] = json.loads(out.get("inputs") or "{}")
         except ValueError:
@@ -185,6 +186,7 @@ class Triggers:
         name = " ".join(str(name or "").split())[:80]
         if kind not in KINDS or target_kind not in TARGETS or not name:
             raise ShopError("a trigger has a name, a kind (schedule or webhook) and a target (a flow or an agent)")
+        target_id = todays_id(target_kind, target_id)   # kept under today's id, whichever the caller used
         if target_kind == "flow":
             self.shop.require_entitled_flow(customer, target_id)
         elif target_id not in self.shop.entitled_agents(customer):

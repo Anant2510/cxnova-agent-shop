@@ -83,6 +83,14 @@ def load_playbooks() -> dict[str, Playbook]:
 load_playbooks.cache_clear = builtin_playbooks.cache_clear  # type: ignore[attr-defined]  # tests reload the YAML this way
 
 
+def current_flow_id(flow_id: str | None) -> str | None:
+    """The id a flow goes by today. A pack's flow that was renamed lists its earlier ids (`formerly`, caf.packs.model):
+    one of those gives the flow's current id; any other id comes back as it is."""
+    from ..packs.model import former_ids
+
+    return former_ids()["flow"].get(flow_id, flow_id) if flow_id else flow_id
+
+
 def validate_playbooks() -> list[str]:
     """Return problems (unknown agents, bad dependencies) across all playbooks."""
     from ..core import get_agent

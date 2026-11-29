@@ -19,7 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from ..core import get_agent
+from ..core import current_agent_id, get_agent
 from ..orchestrator import load_playbooks
 from ..orchestrator.router import MAX_STEPS, Plan, PlanStep
 
@@ -57,6 +57,12 @@ class FlowStep(BaseModel):
         if not STEP_ID.match(v):
             raise ValueError(f"step id '{v}': lowercase letters, digits and '_' (up to 32 characters)")
         return v
+
+    @field_validator("agent")
+    @classmethod
+    def _agent(cls, v: str) -> str:
+        """A flow saved before an agent was renamed names it by the id it had: the step is that agent's, under today's id."""
+        return current_agent_id(v) or v
 
 
 class Flow(BaseModel):

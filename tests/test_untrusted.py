@@ -401,7 +401,7 @@ def test_a_pack_agent_marks_what_it_is_handed(packs, env):
     from caf.packs import build_prompt
     from caf.packs.model import load_packs
 
-    pack = load_packs()["arm_sdlc"]
+    pack = load_packs()["sdlc_factory"]
     agent = next(a for a in pack.agents if a.actions)
     action = agent.actions[0]
     ctx = RunContext.create().for_agent(agent.id)

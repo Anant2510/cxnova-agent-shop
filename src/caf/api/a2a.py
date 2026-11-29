@@ -184,6 +184,7 @@ def signed(card: dict[str, Any], key: Any, jwk: dict[str, str], jwks_url: str) -
 
 def single_agent_card(agent_id: str, base_url: str, **kwargs: Any) -> dict[str, Any]:
     agent = get_agent(agent_id)
+    agent_id = agent.spec.id   # the card names today's address, whichever id it was asked for by
     card = orchestrator_card(base_url, endpoint=f"{base_url}/a2a/agents/{agent_id}", **kwargs)
     card.update(name=agent.spec.name, description=agent.spec.summary, skills=[agent_skill(agent)])
     return card

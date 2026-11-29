@@ -13,7 +13,7 @@ class Category(str, Enum):
     CONTENT = "content"
     WEB = "web"
     EXPERIMENTATION = "experimentation"
-    # categories the agent packs add (config/packs/*.yaml: Campaign Studio, ARM SDLC Factory ...)
+    # categories the agent packs add (config/packs/*.yaml: Campaign Studio, SDLC Factory ...)
     DESIGN = "design"
     ENGINEERING = "engineering"
     QUALITY = "quality"

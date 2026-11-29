@@ -177,6 +177,17 @@ def activity(settings: Any = None, shop: Any = None, *, since: str | None = None
         agents = [dict(r) for r in db.execute(
             f"SELECT agent_id, COUNT(*) AS runs, SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS failed, SUM(llm_calls) AS llm_calls, "
             f"SUM(cost_usd) AS cost FROM usage WHERE {where} GROUP BY agent_id ORDER BY runs DESC, agent_id", params).fetchall()]
+    from .shop.store import todays_id
+
+    by_agent: dict[str, dict[str, Any]] = {}
+    for r in agents:   # an agent that was renamed in the period is one line, under the id it has today
+        now = todays_id("agent", r["agent_id"])
+        if now in by_agent:
+            for name in ("runs", "failed", "llm_calls", "cost"):
+                by_agent[now][name] = (by_agent[now][name] or 0) + (r[name] or 0)
+        else:
+            by_agent[now] = {**r, "agent_id": now}
+    agents = sorted(by_agent.values(), key=lambda r: (-r["runs"], r["agent_id"]))
     from .core import telemetry
 
     decisions: list[dict[str, Any]] = []
