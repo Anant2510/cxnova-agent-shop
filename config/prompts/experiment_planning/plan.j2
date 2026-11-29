@@ -18,7 +18,9 @@ Device targeting (fixed): {{ devices | join(", ") }}
 {% endif %}
 
 Page structure (from the crawler):
+{{ data_open }} what is on the page
 {{ page_lines | bullets }}
+{{ data_close }}
 
 Statistical sizing (computed):
 {{ sizing_lines | bullets }}
@@ -28,7 +30,9 @@ Why the idea was proposed: {{ idea_rationale }}
 {% endif %}
 {% if evidence_lines %}
 Supporting evidence:
+{{ data_open }} what was observed on the page
 {{ evidence_lines | bullets }}
+{{ data_close }}
 {% endif %}
 
 Return:

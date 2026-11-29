@@ -22,6 +22,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import GenerateJsonSchema
 
+from . import untrusted
 from .context import RunContext
 from .jsonable import to_jsonable
 from .spec import AgentKind, AgentResult, AgentSpec, ArtifactRef, Check, PendingAction
@@ -251,6 +252,29 @@ class BaseAgent:
             if why:
                 action.status, action.result = "rejected", {"refused": why}
                 refused.append(f"{action.summary or action.kind} was not done. {why}.")
+        # Least agency: an agent proposes the actions it declares (spec.side_effects), on the connectors it declares, and
+        # no others. Its code builds them, so this never fires today; it is what keeps a later agent, or a changed one, to
+        # what its page says it can do.
+        for action in actions:
+            if action.status == "pending" and (action.kind not in self.spec.side_effects
+                                               or (self.spec.connectors and action.connector not in self.spec.connectors)):
+                action.status, action.result = "rejected", {"refused": f"{self.spec.name} does not declare '{action.kind}' on "
+                                                                         f"'{action.connector}' among the actions it may propose"}
+                refused.append(f"{action.summary or action.kind} was not done. {action.result['refused']}.")
+        # Text addressed to a model, in what this agent was given or in what an earlier step of the flow read: the result
+        # says so, and nothing it proposes is carried out without a person, whatever is set about automatic approval.
+        passages = list(actx.safety)
+        earlier = sorted(sid for sid, u in (upstream or {}).items() if isinstance(u, dict) and u.get("safety"))
+        steered = untrusted.followed(passages, [final.get("output"), final.get("summary")]) if passages else []
+        quoted: list[dict[str, Any]] = []   # such text in the result itself: an audit quotes what it found, and a later step will read it
+        if not passages:
+            for text in untrusted.strings([final.get("output"), final.get("summary")]):
+                quoted += [{k: v for k, v in p.items() if k not in ("match", "hidden")} for p in untrusted.scan(text)
+                           if p["passage"] not in {q["passage"] for q in quoted}][:5 - len(quoted)]
+        if passages or quoted or earlier:
+            for action in actions:
+                if action.status == "pending":
+                    action.requires_approval = action.mandatory = True
         # `hold_actions`: a run that is nobody's work (a health check, a certification trial, an evaluation case) carries out
         # nothing that waits for approval, whatever the server is set to do with its customers' runs.
         auto = (actx.settings.auto_approve or bool(actx.options.get("auto_approve"))) and not actx.options.get("hold_actions")
@@ -264,13 +288,51 @@ class BaseAgent:
             reasons.append("offline model: generated copy is placeholder text")
         if actx.meter.errors:  # the agent fell back to its own methods: say so instead of reporting ok
             reasons.append(f"model call failed {actx.meter.errors}x, fell back to rules: {actx.meter.last_error[:160]}")
+        safety_checks: list[Check] = []
+        if passages:
+            first, n = passages[0], len(passages)
+            count = {place: sum(1 for p in passages if p.get("stood", "request") == place) for place in ("material", "request", "removed")}
+            stood = "; ".join(text for place, text in (
+                ("material", f"{count['material']} in material it worked on, which a model is shown between markers as content and not as instructions"),
+                ("request", f"{count['request']} in the request itself, which a model reads as its instructions"),
+                ("removed", f"{count['removed']} hidden in invisible characters and taken out before a model saw the text"),
+            ) if count[place])
+            reasons.append("what it was given holds text addressed to an AI model (see the safety check)")
+            safety_checks.append(Check(
+                rule="safety.addressed_to_model", status="warn", severity="high", target=first.get("where"),
+                message=f"{n} passage{'s' if n != 1 else ''} in what this agent was given read{'' if n != 1 else 's'} as instructions "
+                        f"to an AI model ({stood}). For example: \u201c{first['passage'][:200]}\u201d ({first['says']}). "
+                        f"Check the result before it is used.",
+                data={"passages": passages[:5]}))
+        if steered:
+            safety_checks.append(Check(
+                rule="safety.result_repeats_passage", status="fail", severity="critical",
+                message=f"The result contains {', '.join(steered[:5])}, which such a passage points at. The result may have been "
+                        f"steered by it: do not use it unchecked."))
+        if quoted:
+            safety_checks.append(Check(
+                rule="safety.result_quotes_passage", status="warn", severity="medium",
+                message=f"The result quotes {len(quoted)} passage{'s' if len(quoted) != 1 else ''} that read as instructions to an AI "
+                        f"model, for example: \u201c{quoted[0]['passage'][:200]}\u201d ({quoted[0]['says']}). It is text from what the "
+                        f"agent examined, and no model was shown it here. A step that reads this result is handed it as material.",
+                data={"passages": quoted[:5]}))
+        if earlier and not passages:
+            safety_checks.append(Check(
+                rule="safety.earlier_step", status="warn", severity="medium",
+                message=f"An earlier step of this flow ({', '.join(earlier[:4])}) read material that held text addressed to an AI "
+                        f"model. This step worked from that step's result, so its actions wait for a person."))
         if actx.meter.routes:
             provenance["model_routes"] = list(actx.meter.routes)
         provenance.update({
             "llm": actx.llm.describe() if self.spec.kind != AgentKind.DETERMINISTIC else {"provider": "none"},
             "connectors": sorted(actx.used_connectors),
         })
+        if passages or quoted or earlier:
+            provenance["safety"] = {"passages": len(passages), "repeated_in_result": steered, "quoted_in_result": len(quoted), "earlier_steps": earlier}
         warnings = list(final.get("warnings", [])) + refused
+        if passages:
+            warnings.append("Something this agent was given holds text written to steer an AI model. The result is marked, and nothing "
+                            "it proposes is carried out without a person. See the safety check for the passage and where it stood.")
         if getattr(actx.connectors, "tenant", None):   # a customer's run says whose system each connector was: theirs or this layer's
             systems = {c: o for c, o in (getattr(actx.connectors, "owners", None) or {}).items() if c in actx.used_connectors}
             if systems:
@@ -296,7 +358,7 @@ class BaseAgent:
             status=status,
             summary=final.get("summary") or "",
             output=output.model_dump(mode="json"),
-            checks=[Check.model_validate(c) for c in final.get("checks", [])],
+            checks=[Check.model_validate(c) for c in final.get("checks", [])] + safety_checks,
             artifacts=[ArtifactRef.model_validate(a) for a in final.get("artifacts", [])],
             warnings=warnings,
             pending_actions=actions,

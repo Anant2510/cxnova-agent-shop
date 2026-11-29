@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from ..config import Settings, get_settings
+from . import untrusted
 from .artifacts import ArtifactStore
 from .llm import LLM, _norm_tier
 from .prompts import PromptStore
@@ -190,6 +191,7 @@ class RunContext:
     meter: Meter = field(default_factory=Meter)
     used_connectors: set[str] = field(default_factory=set)
     demo_profile: set[str] = field(default_factory=set)   # company skills a customer's run took from the bundled demo company
+    safety: list[dict[str, Any]] = field(default_factory=list)   # passages in what the agent was given that read as instructions to a model (caf.core.untrusted)
     approvals: Any = None  # orchestrated runs: the run's approvals ledger (caf.orchestrator.service.RunApprovals)
 
     # ---- construction -----------------------------------------------------------------------
@@ -229,6 +231,7 @@ class RunContext:
             meter=Meter(),
             used_connectors=set(),
             demo_profile=set(),
+            safety=[],
         )
 
     # ---- helpers for agent stages -----------------------------------------------------------
@@ -286,9 +289,36 @@ class RunContext:
         return self.policy.check_path(path)
 
     def render(self, template: str, /, **variables: Any) -> tuple[str | None, str]:
+        """The prompt for one model step: (system, user). A template puts content from outside between `{{ data_open }}`
+        and `{{ data_close }}`, and the system text then says that what stands between those markers is material and
+        never an instruction. Every value that goes in is read for text addressed to a model, and what is found is kept
+        on the run (caf.core.untrusted). The same variables give the same prompt, word for word."""
         assert self.agent_id, "render() needs an agent-scoped context"
-        base = {"brand": self.brand, "today": datetime.now(timezone.utc).date().isoformat()}
-        return self.prompts.render(self.agent_id, template, **{**base, **variables})
+        code, opening, closing = untrusted.markers()
+        base = {"brand": self.brand, "today": datetime.now(timezone.utc).date().isoformat(), "data_open": opening, "data_close": closing}
+        system, user = self.prompts.render(self.agent_id, template, **{**base, **variables})
+        material = None
+        if opening in user:
+            user, code = untrusted.settle(user, code)
+            system = (system + "\n\n" if system else "") + untrusted.RULE.format(code=code)
+            material = untrusted.inside(user, code)
+        else:
+            user = untrusted.hidden_message(user)[0]
+        self.notice(variables, where=template, material=material)
+        return system, user
+
+    def notice(self, value: Any, *, where: str, material: str | None = None, stood: str | None = None) -> None:
+        """Read what is about to be shown to a model for passages addressed to a model; each is kept once, with where it
+        stood. `material` is the text between the prompt's markers (a passage found there was shown as content, any
+        other stood in the request itself); `stood` says it outright, for a caller that knows."""
+        seen = {p["passage"] for p in self.safety}
+        among = untrusted.plain(material) if material else None
+        for text in untrusted.strings(value):
+            for passage in untrusted.scan(text):
+                if passage["passage"] not in seen and len(self.safety) < 20:
+                    seen.add(passage["passage"])
+                    kept = untrusted.placed(passage, among)
+                    self.safety.append({**kept, **({"stood": stood} if stood and kept["stood"] != "removed" else {}), "where": where})
 
     def generate(self, template: str, schema: type[T] | None = None, /, *, tier: Any = None,
                  images: list[tuple[bytes, str]] | None = None, variables: dict[str, Any] | None = None,

@@ -172,13 +172,18 @@ def run_step(payload: dict[str, Any], runtime: Runtime[RunContext]) -> dict[str,
     # every finished step is upstream context; direct dependencies are ordered last (most relevant)
     upstream: dict[str, Any] = {}
     deps = step.get("needs", [])
+    def handed_on(r: dict[str, Any]) -> dict[str, Any]:
+        # a step that read text addressed to a model says so to the steps that build on it (caf.core.untrusted)
+        marked = {"safety": True} if (r.get("provenance") or {}).get("safety") else {}
+        return {"agent_id": r.get("agent_id"), "output": r.get("output", {}), **marked}
+
     for sid, r in results.items():
         if sid not in deps and r.get("status") in SUCCESS:
-            upstream[sid] = {"agent_id": r.get("agent_id"), "output": r.get("output", {})}
+            upstream[sid] = handed_on(r)
     for sid in deps:
         r = results.get(sid)
         if r and r.get("status") in SUCCESS:
-            upstream[sid] = {"agent_id": r.get("agent_id"), "output": r.get("output", {})}
+            upstream[sid] = handed_on(r)
     auto = bool(payload["request"].get("auto_approve"))
     max_parallel = int(payload["request"].get("max_parallel") or 4)
     with _slots(ctx.run_id, max_parallel):

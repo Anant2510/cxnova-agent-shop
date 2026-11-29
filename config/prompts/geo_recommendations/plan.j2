@@ -12,9 +12,11 @@ The user asked to focus on: {{ focus }}. Put relevant actions first when priorit
 {% endif %}
 
 Failing or warning checks (id | pillar | status | severity | computed priority | finding | rule-pack fix):
+{{ data_open }} what the checks found on the page
 {% for c in checks %}
 - {{ c.id }} | {{ c.pillar }} | {{ c.status }} | {{ c.severity }} | {{ c.priority }} | {{ c.title }}: {{ c.message }} | {{ c.recommendation }}
 {% endfor %}
+{{ data_close }}
 {% if citation.ran %}
 Experimental citation test: cited in {{ citation.cited_rate }} of answers, brand named in {{ citation.brand_mention_rate }}.
 {% endif %}

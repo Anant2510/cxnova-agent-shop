@@ -8,7 +8,9 @@ Write a META DESCRIPTION for a web page presenting "{{ title }}", using the note
 Focus: {{ focus }}
 {% endif %}
 Notes:
+{{ data_open }} notes taken from the document
 {{ notes }}
+{{ data_close }}
 
 Return:
 - meta_description: ONE sentence of 120-{{ meta_max }} characters (hard limit {{ meta_max }}), specific, benefit-led, no quotation marks, no clickbait.

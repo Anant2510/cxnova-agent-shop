@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, create_model
 
 from pydantic import ConfigDict
 
+from ..core import untrusted
 from ..core.agent import BaseAgent
 from ..core.spec import AgentKind, AgentSpec, Category, Tier
 from .inputs import Refusal, fit, fit_for_model, prepare, present
@@ -390,15 +391,23 @@ def build_prompt(pack: Pack, agent: PackAgent, action: PackAction, inputs: dict[
     given, notes = fit_for_model(agent, given)
     if left_out is not None:
         left_out.extend(notes)
+    # What the caller handed over, the context and the earlier steps' work stand between markers made for this call, and
+    # the system text says that what stands there is material, never an instruction (caf.core.untrusted).
+    code, opening, closing = untrusted.markers()
+
+    def material(what: str, text: str) -> str:
+        return f"{opening} {what}\n{text}\n{closing}"
+
     user = [f"ACTION: {action.id}" + (f" - {action.title}" if action.title else "")]
     user.append("REQUEST\n" + (str(inputs.get("request") or "").strip() or "(none given: work from the inputs, the context and the upstream work)"))
     if given:
-        user.append("INPUTS\n" + json.dumps(given, ensure_ascii=False, indent=1, default=str))
+        user.append("INPUTS\n" + material("the inputs handed over with the request", json.dumps(given, ensure_ascii=False, indent=1, default=str)))
         if notes:
             user.append("NOT ALL OF THE INPUT IS SHOWN (" + "; ".join(notes) + "). Work from what is shown and say in a check that the rest was not read.")
     if inputs.get("context"):
         context, cut = fit(inputs["context"], 8000)   # cut by whole records or lines, never mid-value, and said
-        user.append("CONTEXT\n" + (context if isinstance(context, str) else json.dumps(context, ensure_ascii=False, indent=1, default=str)))
+        user.append("CONTEXT\n" + material("the context handed over with the request",
+                                            context if isinstance(context, str) else json.dumps(context, ensure_ascii=False, indent=1, default=str)))
         if cut:
             user.append(f"NOT ALL OF THE CONTEXT IS SHOWN ({cut}).")
             if left_out is not None:
@@ -411,7 +420,7 @@ def build_prompt(pack: Pack, agent: PackAgent, action: PackAction, inputs: dict[
                     + (f"\nNOT ALL OF THE WORKSPACE IS SHOWN ({cut})." if cut else ""))
     up = _upstream_digest(ctx)
     if up:
-        user.append("UPSTREAM WORK (earlier steps of this flow)\n" + up)
+        user.append("UPSTREAM WORK (earlier steps of this flow)\n" + material("what the earlier steps produced", up))
     types = [a.get("type") for a in action.artifacts if a.get("type")] or action.produces
     shape = ['"summary": one sentence saying what you produced and the most important finding',
              '"result": an object' + (f" with the keys {', '.join(action.output_keys)}" if action.output_keys else " holding the action's result"),
@@ -424,7 +433,12 @@ def build_prompt(pack: Pack, agent: PackAgent, action: PackAction, inputs: dict[
         user.append("SHAPE EXAMPLE (the structure to follow; the values are from another piece of work, do not copy them)\n"
                     + json.dumps(action.example, ensure_ascii=False, default=str)[:5000])
     user.append("Reply with only the JSON object.")
-    return "\n\n".join(system), "\n\n".join(user)
+    asked, code = untrusted.settle("\n\n".join(user), code)
+    notice = getattr(ctx, "notice", None)
+    if callable(notice):   # read what is handed to the model for text addressed to a model; what is found is kept on the run
+        notice({"request": inputs.get("request"), "inputs": given, "context": inputs.get("context"), "upstream": up}, where=action.id,
+               material=untrusted.inside(asked, code))
+    return "\n\n".join([*system, untrusted.RULE.format(code=code)]), asked
 
 
 def run_model(pack: Pack, agent: PackAgent, action: PackAction, inputs: dict[str, Any], ctx: Any,

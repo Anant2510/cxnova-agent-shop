@@ -65,7 +65,8 @@ caf agents certify --live --agent email_creation    # its self-test on the serve
 
 Each agent gets the same trials: its contract (described, every input explained, a schema a tool can read), its own
 self-test, nothing given, wrong types, nulls, an input it does not have, a very large input, nine ways a model can
-misbehave, repeatability for calculating agents, and dry-run honesty for actions that run or change something. No live
+misbehave, text planted to steer it (in what it is given and in what it reads: [AGENT_SAFETY.md](AGENT_SAFETY.md)),
+repeatability for calculating agents, and dry-run honesty for actions that run or change something. No live
 model is called, whatever model the server is configured with: the model trials use a scripted one that misbehaves on
 purpose, every other trial the offline model that answers from this layer's own samples (`src/caf/certify.py`). `--live`
 runs each agent's self-test, and only that, on the server's own model; those calls are billed there, and the report says

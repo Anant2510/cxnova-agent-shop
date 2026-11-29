@@ -7,7 +7,9 @@ Hypothesis: {{ hypothesis | default("(not recorded)", true) }}
 Primary metric: {{ primary_metric }}
 
 Computed facts:
+{{ data_open }} figures computed from the experiment's results
 {{ fact_lines | bullets }}
+{{ data_close }}
 
 Decision from the programme's decision rules (do not change it): {{ decision | upper }} - {{ decision_label }}
 Required action: {{ decision_action }}

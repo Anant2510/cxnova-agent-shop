@@ -704,6 +704,7 @@ class ContentTranslationAgent(BaseAgent):
         notes: list[str] = [note] if note else []
 
         def run(eng: Any, texts: list[str], loc: str, glossary: dict[str, str]) -> list[str]:
+            ctx.notice(texts, where="machine_translate", stood="material")   # the engine writes its own prompt: what goes into it is read here
             outs = eng.translate(texts, source=data["source_locale"], target=loc, glossary=glossary, dnt=data["dnt"], tone=inp.get("tone"))
             if len(outs) != len(texts):
                 raise ValueError(f"engine returned {len(outs)} translations for {len(texts)} segments")

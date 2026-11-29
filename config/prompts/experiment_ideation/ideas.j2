@@ -12,22 +12,30 @@ Extra context: {{ context }}
 {% endif %}
 
 Page structure (from the crawler):
+{{ data_open }} what is on the page
 {{ page_lines | bullets }}
+{{ data_close }}
 
 Evidence (computed from page, analytics, behaviour events and upstream audits):
+{{ data_open }} what was observed on the page
 {{ evidence_lines | bullets }}
+{{ data_close }}
 
 Heuristics triggered by that evidence (cite these ids only):
 {{ heuristic_lines | bullets }}
 {% if backlog_titles %}
 
 Ideas already in the backlog for this page (do not repeat them):
+{{ data_open }} ideas already in the backlog
 {{ backlog_titles | bullets }}
+{{ data_close }}
 {% endif %}
 {% if learning_lines %}
 
 Results of past experiments on this page (build on them):
+{{ data_open }} what earlier tests found
 {{ learning_lines | bullets }}
+{{ data_close }}
 {% endif %}
 
 Rules:

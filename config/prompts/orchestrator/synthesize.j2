@@ -3,9 +3,11 @@ You summarise a completed multi-agent run for a busy marketing lead. Use only th
 Goal: {{ goal }}
 
 Steps (agent, status, summary, checks):
+{{ data_open }} what the steps of this run produced
 {% for s in steps %}
 - {{ s.agent }} [{{ s.status }}] {{ s.summary }} (checks: {{ s.checks.pass }} pass, {{ s.checks.warn }} warn, {{ s.checks.fail }} fail)
 {% endfor %}
+{{ data_close }}
 
 Return:
 - headline: one line on the outcome

@@ -6,10 +6,14 @@ sensible validations and no platform-specific concepts.
 Namespace: {{ namespace }}
 
 Components detected on the analysed pages (DOM heuristics, JSON-LD and repeated structures):
+{{ data_open }} what was found on the pages
 {{ evidence | bullets }}
+{{ data_close }}
 
 Baseline model generated from that evidence (id, kind, fields as id:type, * = required, [] = multiple, -> target types):
+{{ data_open }} the content model there is today
 {{ baseline }}
+{{ data_close }}
 
 Improve the baseline into the final intermediate model:
 - Keep every baseline type id that is backed by evidence; you may add types the evidence supports and fields you can see

@@ -10,7 +10,9 @@ Current patch (JSON):
 {{ plan | tojson }}
 
 Elements that exist on the page (selector | tag | text):
+{{ data_open }} the elements of the page
 {{ inventory | bullets }}
+{{ data_close }}
 
 Allowed operations: {{ ops | join(", ") }}
 Return the complete corrected patch (summary, operations, css). Use only selectors from the element list.

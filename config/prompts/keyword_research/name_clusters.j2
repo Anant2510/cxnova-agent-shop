@@ -12,10 +12,12 @@ or re-rank them, and do not invent search volumes.
 - Market: {{ market | default("not specified", true) }}
 
 Clusters (id | dominant intent | pillar keyword | opportunity 0-100 | page already ranking):
+{{ data_open }} keyword clusters built from search data
 {% for c in clusters %}
 {{ c.cluster_id }} | {{ c.intent }} | {{ c.pillar_keyword }} | {{ c.opportunity_score }} | {{ c.existing_page | default("none", true) }}
     keywords in cluster: {{ c.keywords | join("; ") }}
 {% endfor %}
+{{ data_close }}
 
 For every cluster return:
 - cluster_id: exactly as given above (c1, c2 ...)

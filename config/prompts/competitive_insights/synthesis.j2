@@ -23,15 +23,19 @@ users as a model-knowledge estimate.
 - event_notes must be an empty list.
 {% else %}
 Evidence (id | type | published | publisher | title - snippet):
+{{ data_open }} evidence collected from search results and pages
 {% for e in evidence %}
 [{{ e.id }}] {{ e.type }} | {{ e.published | default("undated", true) }} | {{ e.publisher | default("unknown", true) }} | {{ e.title }} - {{ e.snippet }}
 {% endfor %}
+{{ data_close }}
 
 {% if events %}
 High-impact events selected by our rules (explain each one in event_notes):
+{{ data_open }} events found in that evidence
 {% for e in events %}
 [{{ e.id }}] {{ e.title }} (signals: {{ e.signals | join(", ") }})
 {% endfor %}
+{{ data_close }}
 {% endif %}
 {% endif %}
 

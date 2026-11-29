@@ -6,10 +6,14 @@ customer might ask an AI assistant and that this page answers well.
 Page URL: {{ page_url }}
 Page title: {{ title }}
 Headings on the page:
+{{ data_open }} headings on the page
 {{ headings | bullets }}
+{{ data_close }}
 {% if page_questions %}
 Questions the page already answers:
+{{ data_open }} questions found on the page
 {{ page_questions | bullets }}
+{{ data_close }}
 {% endif %}
 
 Rules:

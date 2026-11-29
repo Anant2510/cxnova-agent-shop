@@ -6,9 +6,11 @@ Goal: {{ goal }}
 Shared inputs supplied with the goal: {{ shared_inputs | join(", ") | default("none", true) }}
 
 The plan (the steps that would run):
+{{ data_open }} what the steps of this run produced
 {% for s in steps %}
 - step {{ s.id }} = {{ s.name }} ({{ s.agent }}): {{ s.summary }}{% if s.purpose %} | purpose in this plan: {{ s.purpose }}{% endif %}
 {% endfor %}
+{{ data_close }}
 
 Every agent in the catalog (the ones marked planner=False run only when named, so they are not in this plan unless listed above):
 {% for a in agents %}

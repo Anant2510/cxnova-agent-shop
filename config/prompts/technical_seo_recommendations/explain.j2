@@ -7,11 +7,13 @@ Audit of {{ site }}: {{ pages_crawled }} URLs fetched, {{ issue_count }} issues 
 Priorities (P1 highest) were computed in code from rule severity and {{ importance_source }}.
 
 Findings, highest priority first:
+{{ data_open }} issues found on the crawled pages; titles and addresses come from those pages
 {% for g in groups %}
 {{ loop.index }}. rule_id={{ g.rule_id }} | {{ g.title }} | severity {{ g.severity }} | priority {{ g.priority }} | {{ g.count }} URL(s)
    Examples: {{ g.examples | join("; ") }}
    Rule-pack fix: {{ g.recommendation }}
 {% endfor %}
+{{ data_close }}
 
 Return JSON with:
 - executive_summary: 3-5 sentences for a marketing director - overall technical health, the biggest risks to organic

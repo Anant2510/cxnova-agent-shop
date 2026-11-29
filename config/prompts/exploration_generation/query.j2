@@ -16,7 +16,9 @@ Synonyms (business word -> name):
 {% if value_lines %}
 
 Known values of text dimensions:
+{{ data_open }} values found in the data
 {{ value_lines | bullets }}
+{{ data_close }}
 {% endif %}
 {% if bounds %}
 

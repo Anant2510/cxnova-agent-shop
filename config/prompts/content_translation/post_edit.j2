@@ -19,6 +19,7 @@ Rules:
 - When a translation-memory match is shown, prefer its approved wording and change only what differs in the new source.
 
 Segments:
+{{ data_open }} the source text and its draft translation
 {% for it in items %}
 [{{ it.id }}]
 Source text - {{ it.source }}
@@ -29,4 +30,5 @@ Memory match approved translation - {{ it.tm_target }}
 {% endif %}
 
 {% endfor %}
+{{ data_close }}
 Return `segments`: one entry per id above, in the same order, each with the id and the final target text only.

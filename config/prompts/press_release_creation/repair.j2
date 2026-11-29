@@ -5,7 +5,9 @@ The draft below failed these AP-style / structure checks:
 {{ findings | bullets }}
 
 Draft (JSON):
+{{ data_open }} the draft to correct
 {{ draft | tojson }}
+{{ data_close }}
 
 Return the corrected release with the same fields (headline, subheadline, lead, body_paragraphs, quotes, cta).
 - The headline has at most {{ headline_max }} characters, names {{ organisation }} and has no final period.

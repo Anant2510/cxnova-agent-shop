@@ -13,7 +13,9 @@ Tailor the source content below for the {{ industry_name }} industry.
 
 Source content (horizontal - keep its core proposition):
 <<<
+{{ data_open }} the asset to tailor
 {{ source_text }}
+{{ data_close }}
 >>>
 
 Sector terminology to use where it fits naturally:
@@ -40,7 +42,9 @@ Regulatory context: {{ regulators | join("; ") }}
 
 Grounding passages from our own industry corpus (cite them by document id in square brackets):
 {% if passages %}
+{{ data_open }} passages retrieved from the knowledge base
 {{ passages | bullets }}
+{{ data_close }}
 {% else %}
 (none retrieved - do not use statistics or proof points)
 {% endif %}

@@ -7,7 +7,9 @@ Hypothesis: {{ hypothesis | default("(none)", true) }}
 Gate decided by the rules engine: {{ gate | upper }}
 
 Findings (rule id [status, severity] finding (standard fix)):
+{{ data_open }} findings on the experiment as it is set up in the testing tool
 {{ finding_lines | bullets }}
+{{ data_close }}
 
 Return:
 - summary: two or three sentences on whether the test can launch and what to do first.

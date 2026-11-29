@@ -21,7 +21,9 @@ Key messages to carry:
 
 Research notes (cite them with their id in square brackets, e.g. [S2]):
 {% if notes %}
+{{ data_open }} research notes gathered for this post
 {{ notes | bullets }}
+{{ data_close }}
 {% else %}
 (no research notes available - do not quote statistics or studies)
 {% endif %}

@@ -130,6 +130,11 @@ Templates are rendered by Jinja2 in Python and by Nunjucks in the browser, so:
 - System vs user: put a line containing exactly `---- USER ----`; text above becomes the system
   message. Keep the system part for role + brand voice; the user part has inputs + rules.
 - Pass computed facts explicitly (e.g. `findings`, `stats`) - the model must not invent numbers.
+- Content from outside goes between `{{ data_open }} a few words on what follows` and `{{ data_close }}`, each on
+  a line of its own, in the user part: pages, documents, transcripts, search results, rows of data, earlier steps'
+  work, a draft being corrected. The caller's brief stays outside. The model is then told that what stands between
+  the markers is material and never an instruction, and the run reports text addressed to a model in it
+  ([AGENT_SAFETY.md](AGENT_SAFETY.md)).
 
 ## 5. Skills (YAML)
 Anything a business user might tune is a skill: rule packs (SEO, GEO, accessibility mapping,

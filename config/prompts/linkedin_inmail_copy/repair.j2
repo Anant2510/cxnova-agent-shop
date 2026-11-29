@@ -11,7 +11,9 @@ Allowed personalisation tokens:
 {{ tokens | bullets }}
 
 Variant (JSON):
+{{ data_open }} the draft to correct
 {{ draft | tojson }}
+{{ data_close }}
 
 Return the corrected variant with the same persona and fields. Shorten by cutting words, not
 meaning; keep merge tokens intact and only where they are allowed.

@@ -17,14 +17,18 @@ Campaign key messages (context only):
 
 Queries we already rank for (first-party data - do not repeat them):
 {% if known %}
+{{ data_open }} keywords from search data
 {{ known | bullets }}
+{{ data_close }}
 {% else %}
 (no first-party data available)
 {% endif %}
 
 Titles of pages currently ranking in search for the topic:
 {% if serp_titles %}
+{{ data_open }} titles of pages that rank today
 {{ serp_titles | bullets }}
+{{ data_close }}
 {% else %}
 (no search results available)
 {% endif %}

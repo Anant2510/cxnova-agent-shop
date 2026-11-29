@@ -13,7 +13,9 @@ Issues to fix:
 
 Research notes you may cite:
 {% if notes %}
+{{ data_open }} research notes gathered for this post
 {{ notes | bullets }}
+{{ data_close }}
 {% else %}
 (none - remove unsupported statistics instead of citing)
 {% endif %}

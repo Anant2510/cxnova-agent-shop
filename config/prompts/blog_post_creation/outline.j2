@@ -19,12 +19,16 @@ Campaign key messages to reflect:
 {% endif %}
 {% if context %}
 Upstream context:
+{{ data_open }} context handed on from earlier work
 {{ context | bullets }}
+{{ data_close }}
 {% endif %}
 
 Research notes:
 {% if notes %}
+{{ data_open }} research notes gathered for this post
 {{ notes | bullets }}
+{{ data_close }}
 {% else %}
 (no research notes - plan from general knowledge and avoid specific statistics)
 {% endif %}

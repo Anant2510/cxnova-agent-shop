@@ -353,6 +353,14 @@ caf run vai_predictive_propensity --set action=describe # what the propensity ag
 The standard and where each pack stands: [`docs/AGENT_QUALITY.md`](docs/AGENT_QUALITY.md). The propensity agent's
 predictions, parameters, method and calibration: [`docs/VOYAGERAI_PROPENSITY.md`](docs/VOYAGERAI_PROPENSITY.md).
 
+What an agent reads is material, not instructions. A page, a document or a search result can carry text written to
+steer an AI model. Content from outside stands between markers in the prompt, every prompt is read for such text, a run
+that met it says so (a result that repeats what the text points at fails a check), and nothing that run or a later step
+of its flow proposes is carried out without a person, whatever is set about automatic approval. An agent proposes only
+the actions it declares. `caf agents certify` plants such text for every agent that uses a model. What is found, what
+is not, and where the layer stands on the OWASP Top 10 for Agentic Applications:
+[`docs/AGENT_SAFETY.md`](docs/AGENT_SAFETY.md).
+
 Whether the work is good is measured separately. `caf agents evaluate` runs each agent on reference cases
 (`config/evals/<agent>.yaml`: inputs a customer would send, what a good answer must contain, what a good answer is
 like), scores the result from 0 to 100 and shows the score on the agent's storefront page. It calls no live model unless

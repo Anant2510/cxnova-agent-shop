@@ -5,26 +5,38 @@ that appear in the facts below, written exactly as given. Do not speculate about
 Traffic report for {{ domain }}: {{ start }} to {{ end }}, compared with {{ compare_label }} ({{ cmp_start }} to {{ cmp_end }}).
 
 KPIs:
+{{ data_open }} figures from the analytics export
 {{ kpis | bullets }}
+{{ data_close }}
 
 Channels:
+{{ data_open }} channels in the analytics export
 {{ channels | bullets }}
+{{ data_close }}
 
 Top pages:
+{{ data_open }} pages in the analytics export
 {{ pages | bullets }}
+{{ data_close }}
 
 {% if anomalies %}
 Anomalies detected by robust statistics:
+{{ data_open }} anomalies found in the export
 {{ anomalies | bullets }}
+{{ data_close }}
 {% else %}
 No anomalies were detected in the report period.
 {% endif %}
 
 Computed insights:
+{{ data_open }} findings computed from the export
 {{ insights | bullets }}
+{{ data_close }}
 {% if data_quality %}
 Data quality notes:
+{{ data_open }} data-quality findings
 {{ data_quality | bullets }}
+{{ data_close }}
 {% endif %}
 
 Return JSON with:

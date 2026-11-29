@@ -7,7 +7,9 @@ Write an ABSTRACT of "{{ title }}" from the notes below ({{ chunks }} part(s) of
 Focus: {{ focus }}
 {% endif %}
 Notes:
+{{ data_open }} notes taken from the document
 {{ notes }}
+{{ data_close }}
 
 Return:
 - title: the document's subject as a title (at most 12 words).

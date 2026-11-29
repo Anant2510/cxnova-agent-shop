@@ -6,6 +6,7 @@ hide a problem; keep the visual design unchanged where possible.
 Page: {{ url }}
 
 Violations (one entry per axe rule):
+{{ data_open }} violations found on the page, with its markup
 {% for v in violations %}
 {{ loop.index }}. rule_id={{ v.rule_id }} | {{ v.help }} | impact {{ v.impact }} | WCAG {{ v.wcag }}
    Failing markup:
@@ -13,6 +14,7 @@ Violations (one entry per axe rule):
    Engine summary: {{ v.summary }}
    Baseline fix: {{ v.baseline_fix }}
 {% endfor %}
+{{ data_close }}
 
 Return JSON {"items": [...]} with one item per violation above:
 - rule_id: copied exactly

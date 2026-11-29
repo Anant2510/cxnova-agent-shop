@@ -5,12 +5,16 @@ components: quote only what is listed below. Voice: {{ brand.voice.tone }}
 Page: {{ page_url }} - {{ sessions }} sessions between {{ period.start }} and {{ period.end }}. Median dwell {{ median_dwell }}s.
 
 Click density by selector [component; tag; control type]:
+{{ data_open }} click data; element names and text come from the page
 {{ clicks | bullets }}
+{{ data_close }}
 (control=none means the element is not a link/button and has no click handler: clicks on it are dead clicks;
 control=scripted means a non-semantic element wired up in JavaScript.)
 
 Calls to action:
+{{ data_open }} calls to action found on the page
 {{ ctas | bullets }}
+{{ data_close }}
 
 Scroll reach by depth: {{ scroll }}
 {{ false_bottom }}

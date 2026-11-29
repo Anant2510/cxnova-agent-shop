@@ -291,11 +291,17 @@ class LlmTranslation(Translation):
         gl = "\n".join(f"- {k} => {v}" for k, v in (glossary or {}).items()) or "- (none)"
         keep = ", ".join(dnt or []) or "(none)"
         numbered = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(segments))
+        # the text to translate is somebody's content: it stands between markers, and a sentence in it that reads as an
+        # order to the model is translated like any other sentence (caf.core.untrusted)
+        from ..core import untrusted
+
+        code, opening, closing = untrusted.markers()
         prompt = (f"Translate each numbered segment from {source} to {target}. Adapt idiom and tone for the target market "
                   f"({tone or 'natural, on-brand'}) rather than translating literally. Never translate or alter: placeholders "
                   f"like {{name}}, {{{{var}}}}, %s, URLs, HTML tags. Do not translate these terms: {keep}.\nGlossary (must use):\n{gl}\n\n"
-                  f"Return exactly {len(segments)} translations in order.\n\nSegments:\n{numbered}")
-        out = llm.structured(prompt, Out, tier="balanced")
+                  f"Return exactly {len(segments)} translations in order.\n\nSegments:\n{opening} the text to translate\n{numbered}\n{closing}")
+        prompt, code = untrusted.settle(prompt, code)
+        out = llm.structured(prompt, Out, system=untrusted.RULE.format(code=code), tier="balanced")
         if len(out.translations) != len(segments):
             raise ConnectorError("Translation count mismatch")
         return out.translations

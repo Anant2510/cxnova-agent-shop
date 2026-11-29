@@ -13,7 +13,9 @@ Goal of this email: {{ goal }}
 {% if takeaways %}
 
 Takeaways from the session transcript (use only these as session content; keep any figure exactly as written):
+{{ data_open }} takeaways drawn from the webinar's transcript
 {{ takeaways | bullets }}
+{{ data_close }}
 {% else %}
 
 No transcript summary is available - do not describe specific session content or figures.

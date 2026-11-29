@@ -9,9 +9,9 @@ Rules - {{ it.rules }}
 Problems:
 {{ it.issues | bullets }}
 Current text:
-<<<
+{{ data_open }} the text to correct
 {{ it.text }}
->>>
+{{ data_close }}
 Current hashtags - {{ it.hashtags | join(", ") | default("none", true) }}
 
 {% endfor %}
