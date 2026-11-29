@@ -1,0 +1,18 @@
+{
+  "card": {
+    "name": "Meridian Mutual plain-language reviewer (sample)",
+    "description": "A sample outside agent that ships with this layer. It answers from this file and does no work.",
+    "skills": [
+      {"id": "plain_language_review", "name": "Plain-language review",
+       "description": "Reads customer-facing copy and says what a customer would not understand."}
+    ]
+  },
+  "replies": [
+    {"when": ["review"],
+     "text": "Sample review (no agent read your copy). A real reviewer would say, for example: 'excess' is not explained where it is first used; the sentence about cover limits runs to 41 words; say what the customer has to do next and by when.",
+     "data": {"findings": [{"issue": "a term is used before it is explained", "example": "excess"},
+                           {"issue": "a sentence is too long to follow", "example": "the sentence about cover limits"},
+                           {"issue": "the next step is missing", "example": "what to do, and by when"}],
+              "sample": true}}
+  ]
+}

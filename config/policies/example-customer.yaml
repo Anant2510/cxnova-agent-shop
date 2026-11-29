@@ -46,6 +46,15 @@ reach:
 #     provider: contentful
 #     space_id: mm-space
 #     management_token_env: MERIDIAN_MUTUAL_CONTENTFUL_TOKEN
+#   tools:                                                   # the account's own tool server (MCP): docs/OUTSIDE.md
+#     provider: mcp
+#     url: https://mcp.meridian-mutual.example/mcp
+#     token_env: MERIDIAN_MUTUAL_TOOLS_TOKEN
+#     reads: [find_policy]                                   # called at once; every other tool waits for a person
+#   agents:                                                  # an agent the account uses elsewhere, over A2A
+#     provider: a2a
+#     url: https://agents.partner.example
+#     token_env: MERIDIAN_MUTUAL_PARTNER_AGENT_TOKEN
 
 actions:
   need_approval: [cms.publish, email.send, experiment.start]   # publish-type actions are always held; this documents which

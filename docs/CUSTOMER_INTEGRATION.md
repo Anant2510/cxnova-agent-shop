@@ -16,6 +16,9 @@ The portal's **My account** page shows the same four doors with *your* addresses
 and copy-ready samples for your first rented flow, with your key already in them. What follows is the general form; `<host>`
 is the layer's address (for example `https://cxnova2.centralindia.cloudapp.azure.com/agentshop`).
 
+The four doors are how you reach the layer's agents. The other direction, a step of a flow that is done by **your own** tool
+server (MCP) or by an agent you use elsewhere (A2A), is in [OUTSIDE.md](OUTSIDE.md).
+
 ## Portal
 
 Open `<host>/portal` and sign in with the key or, where the operator has set up single sign-on, as yourself (see

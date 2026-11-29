@@ -291,6 +291,9 @@ class CustomerPolicy(BaseModel):
                         out.append(f"{where}.{key}: name an environment variable on the server that starts with {prefix} "
                                    "(the account's id), so no account's settings can name another's secret or the server's own")
                 elif guard is not None and isinstance(value, str) and re.match(r"^[a-z][a-z0-9+.\-]*://", value, re.I):
+                    if kind in ("tools", "agents") and not value.lower().startswith("https://"):   # a credential travels with every call
+                        out.append(f"{where}.{key}: give an https:// address")
+                        continue
                     try:
                         (guard.check_database if (kind, key) == ("warehouse", "url") else guard.check_endpoint)(value, resolve=False)
                     except PolicyError as exc:

@@ -990,7 +990,7 @@
   const FILE_NAMES = {};
   const FILE_KEYS = new Set(Object.keys(FILE_INPUTS));   // inputs that hold a file's text: never written to this browser's storage
   const ACCEPT = { csv: ".csv,.tsv,text/csv", json: ".json,application/json", ndjson: ".ndjson,.jsonl", txt: ".txt,text/plain" };
-  const BASIS = { calculated: "calculated by code", authored: "written by the model", judgement: "the model's assessment", measured: "measurements it was given", executed: "acts on a platform" };
+  const BASIS = { calculated: "calculated by code", authored: "written by the model", judgement: "the model's assessment", measured: "measurements it was given", executed: "acts on a platform", outside: "done outside this layer" };
   function countOf(text) {
     const t = String(text).trim();
     if (/^[\[{]/.test(t)) { try { const v = JSON.parse(t); return Array.isArray(v) ? v.length + " record" + (v.length === 1 ? "" : "s") : "1 record"; } catch (e) { return "JSON that does not parse yet"; } }

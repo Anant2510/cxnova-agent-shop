@@ -2,8 +2,8 @@
 
 An agent is sold on what it returns, so the standard is about what its figures rest on:
 
-  1. Every action says what its figures rest on (its basis: calculated, authored, judgement, measured or executed; see
-     caf.packs.model). An action whose sample output carries numbers and names no basis is unclassified: nobody decided
+  1. Every action says what its figures rest on (its basis: calculated, authored, judgement, measured, executed or
+     outside; see caf.packs.model). An action whose sample output carries numbers and names no basis is unclassified: nobody decided
      whether those numbers are computed or made up. That fails the audit.
   2. A calculated action has code behind it. A model does not calculate; when the code cannot do the work the step fails
      and says what is missing, and nothing stands in for it (`code_only`).
@@ -30,6 +30,8 @@ STANDING = {
     "judges": "The model's assessment of what it is given, labelled as one.",
     "reports": "Reports figures only when they are in its inputs; it cannot observe anything itself on this layer.",
     "plans": "Plans the work. Only its platform can run or change anything: on this layer it is a dry run.",
+    "hands_over": "Hands the work to a tool or an agent outside this layer and passes back what it answers. Nothing stands in "
+                  "when that fails, and this layer vouches for none of what comes back.",
 }
 
 
@@ -50,6 +52,8 @@ def has_numbers(value: Any) -> bool:
 
 def standing(agent: PackAgent) -> str:
     bases = {a.grounds for a in agent.actions}
+    if bases == {"outside"}:
+        return "hands_over"
     if agent.code:
         return "calculates" if agent.code_only else "calculates_or_stands_in"
     if bases <= {"executed"} or (agent.needs_home and "executed" in bases):

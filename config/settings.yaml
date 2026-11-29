@@ -204,6 +204,19 @@ connectors:
     client_id: ${SALESFORCE_CLIENT_ID:-}
     client_secret: ${SALESFORCE_CLIENT_SECRET:-}
     access_token: ${HUBSPOT_ACCESS_TOKEN:-}
+  # Agents and tools outside this layer (docs/OUTSIDE.md). The bundled samples answer from a file and reach nothing. An
+  # account connects its own in its policy; what is connected here serves the operator's runs, and accounts' runs only
+  # when security.shared_connectors names the kind.
+  tools:
+    provider: ${CAF_TOOLS_PROVIDER:-file}      # file | mcp   (tools on a Model Context Protocol server)
+    path: sample_data/outside/tools.json
+    url: ${CAF_TOOLS_URL:-}                    # the server's MCP address
+    token: ${CAF_TOOLS_TOKEN:-}
+  agents:
+    provider: ${CAF_AGENTS_PROVIDER:-file}     # file | a2a   (an agent that speaks the Agent2Agent protocol)
+    path: sample_data/outside/agents.json
+    url: ${CAF_AGENTS_URL:-}                   # the agent's card, or its A2A address
+    token: ${CAF_AGENTS_TOKEN:-}
   store: {provider: sqlite}
   shortlink:
     provider: sqlite

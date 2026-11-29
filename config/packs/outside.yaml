@@ -1,0 +1,190 @@
+# Steps that are done outside this layer.
+#
+# Two agents, and neither does the work itself: one calls a tool on a Model Context Protocol (MCP) server, the other
+# hands a task to an agent that speaks the Agent2Agent protocol (A2A). They make an outside tool or agent a step like
+# any other: it can be put in a flow, rented, metered, held for approval and audited. Which server or agent a run
+# reaches is the connection of the kind `tools` or `agents` that serves that run: the account's own (its policy's
+# `connections`), or the server's. See docs/OUTSIDE.md.
+pack:
+  id: outside
+  name: Outside agents and tools
+  tag: OUT
+  description: >-
+    Steps that are done outside this layer: a tool called on an MCP server, a task handed to an agent that speaks A2A. What
+    leaves is what the step was given; a change waits for a person; what comes back is kept as somebody else's text.
+  color: "#4F6D7A"
+  auto_route: false   # a planner never hands work outside by itself: a flow or a caller names these agents
+  source: this layer's own (src/caf/accelerators/outside.py, src/caf/connectors/outside.py)
+
+agents:
+  - id: outside_tool
+    name: Outside Tool
+    category: platform
+    tier: none
+    code: caf.accelerators.outside:run_tool
+    code_only: true
+    connectors: [tools]
+    side_effects: [tools.call]
+    independence: >-
+      Calls a tool on a Model Context Protocol server: the account's own, or one this server is connected to. No model is
+      called here. The tool's owner does the work, and this layer vouches for none of it
+    selftest: {action: list}
+    summary: >-
+      Calls a tool on an MCP server (the account's own, or one this server is connected to) and hands back what it answers. A
+      tool that only reads is called at once; a tool that changes something waits for a person.
+    description: >-
+      Makes a tool on a Model Context Protocol server a step of a flow. It lists the tools the connection offers, checks the
+      arguments against what the tool says it needs, and calls it. A tool the server marks as read-only (or the connection
+      names as one) is called at once. Any other tool changes something outside this layer, so the call is proposed as an
+      action, held, and carried out when a person approves it; an account whose policy lets agents only read its tools is
+      refused the call. What the tool answers is kept as the step's result and treated as somebody else's text.
+    keywords: [mcp, model context protocol, tool, outside tool, own tools, call a tool, customer system, lookup]
+    use_cases:
+      - Look a policy up in the account's own system before the e-mail about it is written
+      - Open a service request once a person has approved it
+    inputs:
+      - name: tool
+        description: "The tool to call, by the name its server gives it (`action: list` shows them). `crm.find_account` names a tool on the connection's server called crm"
+        example: find_policy
+        actions: [call]
+      - name: arguments
+        type: object
+        description: The tool's arguments, by name
+        example: {policy_number: MM-HO-204815}
+        actions: [call]
+      - name: server
+        description: "Which of the connection's servers, when it has more than one (the first when not said)"
+    actions:
+      - id: call
+        title: Call a tool
+        basis: outside
+        produces: [tool_result]
+        output_keys: [tool, server, called, held, arguments, text, data]
+        example:
+          summary: "Find a policy on the bundled sample tool server: Policy MM-HO-204815: home insurance, buildings and contents, flood cover included."
+          result:
+            tool: find_policy
+            server: main
+            called: true
+            held: false
+            arguments: {policy_number: MM-HO-204815}
+            text: "Policy MM-HO-204815: home insurance, buildings and contents, flood cover included. Renews on 2027-03-01."
+            data: {policy_number: MM-HO-204815, product: home, renews_on: "2027-03-01", status: in force}
+      - id: list
+        title: List the tools the connection offers
+        basis: outside
+        produces: [tool_list]
+        output_keys: [servers, tools, asked]
+        example:
+          summary: "3 tools on the bundled sample tool server: 2 only read, 1 change something and wait for a person."
+          result:
+            servers: [main]
+            asked: true
+            tools:
+              - {name: find_policy, title: Find a policy, server: main, runs: at once (it only reads), needs: [policy_number]}
+
+  - id: outside_agent
+    name: Outside Agent
+    category: platform
+    tier: none
+    code: caf.accelerators.outside:run_agent
+    code_only: true
+    connectors: [agents]
+    side_effects: [agents.delegate]
+    independence: >-
+      Hands the task to an agent that runs outside this layer and speaks the Agent2Agent protocol (A2A 1.0 or 0.3). No
+      model is called here. The outside agent does the work on whatever model its owner chose, and this layer vouches for
+      none of it
+    selftest: {action: describe}
+    summary: >-
+      Hands a task to an agent that runs outside this layer and speaks A2A (the account's own, or one this server is connected
+      to), follows it until it settles, and hands back what it answers.
+    description: >-
+      Makes an agent that runs somewhere else a step of a flow: an agent built in another platform, a partner's, or another
+      installation of this layer. It sends the task in words, and data beside it, over the Agent2Agent protocol, follows the task
+      until it completes, fails, or asks for something, and keeps what comes back as the step's result, treated as somebody
+      else's text. When the outside agent asks a question, the step says so and can be continued with the answer. A
+      connection can ask that every task waits for a person before it is handed over.
+    keywords: [a2a, agent2agent, agent to agent, outside agent, external agent, delegate, hand over, partner agent, federation]
+    use_cases:
+      - Hand the draft to the partner's plain-language reviewer and bring its findings back into the flow
+      - Ask another installation of this layer to run one of its agents
+    inputs:
+      - name: data
+        type: object
+        description: What the outside agent is given beside the task (the copy to review, the record to work on)
+        example: {copy: "Your excess applies to every claim. Cover limits depend on the schedule."}
+        actions: [delegate]
+      - name: agent
+        description: "Which of the connection's agents, when it has more than one (the first when not said)"
+      - name: task_id
+        description: "The task to continue (`delegate`, with the answer to what the agent asked in `request`) or to ask about (`follow`)"
+        actions: [delegate, follow]
+      - name: context_id
+        description: The conversation the task belongs to, when the outside agent gave one
+        actions: [delegate]
+    actions:
+      - id: delegate
+        title: Hand a task over
+        basis: outside
+        produces: [outside_result]
+        output_keys: [agent, name, state, held, task_id, context_id, text, data, artifacts, waited_s]
+        example:
+          summary: "Meridian Mutual plain-language reviewer (sample) completed the task: Sample review (no agent read your copy)."
+          result:
+            agent: main
+            name: Meridian Mutual plain-language reviewer (sample)
+            state: completed
+            held: false
+            task_id: sample-1a2b3c4d
+            text: "Sample review (no agent read your copy)."
+            artifacts: [{name: answer, text: "Sample review (no agent read your copy)."}]
+      - id: follow
+        title: Ask how a task stands
+        basis: outside
+        produces: [outside_result]
+        output_keys: [agent, name, state, held, task_id, context_id, text, data, artifacts, waited_s]
+      - id: describe
+        title: Say what the outside agent is
+        basis: outside
+        produces: [agent_description]
+        output_keys: [agent, name, description, skills, host, version, agents, asked]
+        example:
+          summary: "Meridian Mutual plain-language reviewer (sample): A sample outside agent that ships with this layer. (1 skill)."
+          result:
+            agent: main
+            name: Meridian Mutual plain-language reviewer (sample)
+            skills: [{id: plain_language_review, name: Plain-language review}]
+            asked: true
+
+flows:
+  - id: policy_note_reviewed
+    name: Policy note, checked outside
+    stage: Outside agents and tools
+    description: >-
+      Looks a policy up with a tool on the connected tool server, writes the customer an e-mail from what the tool answers, and
+      hands the draft to the connected outside agent for a plain-language review. With nothing connected it runs on the bundled
+      samples, and says so.
+    inputs:
+      - {name: policy_number, description: The policy the note is about, required: true, example: MM-HO-204815}
+      - {name: message, description: What the customer should be told, example: Your flood cover carries over at renewal.}
+    steps:
+      - id: policy
+        agent: outside_tool
+        purpose: Look the policy up where it is kept
+        inputs: {action: call, tool: find_policy, arguments: {policy_number: "${input.policy_number}"}}
+      - id: mail
+        agent: email_creation
+        purpose: Write the e-mail from what the policy system says
+        needs: [policy]
+        inputs:
+          overview: "${input.message|goal} Facts about the policy, from the policy system: ${steps.policy.output.result.text}"
+          export: false
+      - id: review
+        agent: outside_agent
+        purpose: Have the outside reviewer read the draft
+        needs: [mail]
+        inputs:
+          action: delegate
+          request: Review this customer e-mail for plain language and say what a customer would not understand.
+          data: {subject: "${steps.mail.output.emails.0.subject}", copy: "${steps.mail.output.emails.0.body_markdown}"}

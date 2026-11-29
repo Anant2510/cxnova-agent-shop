@@ -1,14 +1,15 @@
 # CX Nova Agent Orchestration Layer
 
 **One layer for every CX Nova agent: design a flow on a canvas, publish it, rent it, run it from your tools on the
-model your policy allows.** The layer carries 129 agents: the 28 blueprint agents of the Coforge Agentic Framework
-below, plus five **agent packs**: Campaign Studio (18 agents), the ARM SDLC Factory (51 agents), DocuInsights
+model your policy allows.** The layer carries 131 agents: the 28 blueprint agents of the Coforge Agentic Framework
+below, plus six **agent packs**: Campaign Studio (18 agents), the ARM SDLC Factory (51 agents), DocuInsights
 (19 agents, document and case intelligence, its own engine running as code), IntelliSight (5 agents, its analytics
-engines running as code) and VoyagerAI (8 agents, the airline CX journey). Flows are
+engines running as code), VoyagerAI (8 agents, the airline CX journey) and the two that hand a step outside the layer
+(a tool on an MCP server, an agent that speaks A2A: [docs/OUTSIDE.md](docs/OUTSIDE.md)). Flows are
 composed from any of them in the **orchestration designer** (`/shop/designer`): agents are nodes, a wire means
-"runs after", and the inspector sets what each step is asked to do. 31 flows ship built in (8 playbooks, 4 Campaign
+"runs after", and the inspector sets what each step is asked to do. 32 flows ship built in (8 playbooks, 4 Campaign
 Studio stages, 9 ARM SDLC stages including the 50-step AI-to-Z release, 4 DocuInsights flows, 2 IntelliSight flows,
-4 VoyagerAI journeys).
+4 VoyagerAI journeys, 1 that hands steps outside).
 
 Around that: a storefront with indicative prices, customer accounts with API keys, subscriptions per agent or per
 flow, a model policy per customer (its own LLM deployment, masking, allowed websites, limits), usage metering, and
@@ -278,6 +279,7 @@ orchestration designer at `/shop/designer`, the agent console at `/console`, the
 | Cost | Every model call is priced as it happens from `llm.pricing` in `config/settings.yaml` (dollars per million tokens, input and output, per model family; a model id matches the longest key it contains, so Foundry deployment names and Bedrock ids match; prompt-cache reads and writes at a factor of the input rate). The cost travels with the step (`metrics.cost_usd`, per model under `metrics.models`), the run (the run index: `cost_usd`, what each agent cost), the statistics (`/runs/stats`: per day, totals, average per agent and per flow) and the usage ledger. A model the table does not know is counted as *unpriced*, never as free. `POST /plan` returns an `estimate` of what the steps are likely to cost, the mean of each agent's earlier runs. The portal shows all of it: on every run, every step, the plan preview ("likely $0.17 from earlier runs"), each agent's typical cost, spend per day, per customer and per month. The shipped figures are the published list prices of each family: put your contract's rates in the table. Spend can be capped in money: per run for the whole server (`CAF_SPEND_PER_RUN`), and per run and per month in a customer's policy. A run at its cap stops calling the model, no run starts once the month is spent, and the account is told on the way. The usage views also say what a run that worked cost, the failed ones' spend included: [docs/SPEND.md](docs/SPEND.md) |
 | Agent check | `caf shop check <customer>` runs the subscribed agents' self-tests on the customer's model and keeps the pass table on the account |
 | Telling people, and runs that start by themselves | When an action waits for a decision, a run fails or spend passes a mark, the people concerned are told in a Teams channel, by e-mail and over a signed webhook: an account's channels are the `notify` block of its policy, the operator's are in `.env`. The message links to the run in the portal and never carries a way to approve. A trigger starts a flow or an agent for an account on a schedule (a cron line in a time zone) or when another system calls its webhook; the run is the account's like any other and what it proposes still waits for a person. `caf shop triggers`, `caf shop notify --test`, the admin console's Automation tab: [docs/AUTOMATION.md](docs/AUTOMATION.md) |
+| Steps done outside the layer | Two agents make an outside tool or agent a step of a flow: `outside_tool` calls a tool on a Model Context Protocol server (the 2026-07-28 revision and the ones before it), `outside_agent` hands a task to an agent that speaks A2A (1.0 or 0.3) and follows it. Which server or agent is a connection like a CMS is: the account's own (`connections.tools`, `connections.agents` in its policy), or the server's. What leaves is what the step was given; a tool that changes something waits for a person; what comes back is kept as somebody else's text; a credential goes only to the address it was given for; nothing stands in when the outside fails. Bundled samples answer until something is connected: [docs/OUTSIDE.md](docs/OUTSIDE.md) |
 | Data | `caf data where` says what is kept, where and for how long. A run's files are kept for good unless a retention is set: `data.keep_run_records_days` in an account's policy, or `CAF_KEEP_RUN_FILES_DAYS` for the server; runs past their days go at start-up and daily, and a run that is still open never does. `caf data export <account>` writes everything held about an account as one archive, `caf data erase <account>` removes it (the audit log keeps its entries), `caf data backup <folder>` takes a consistent copy while the service runs. What that gives you under GDPR and India's DPDP Act, and what it leaves to you: [docs/DATA.md](docs/DATA.md) |
 | Branding | CX Nova (Campaign Studio's palette, IBM Plex); `CAF_PRODUCT_NAME`, `CAF_COMPANY` override it |
 
@@ -302,7 +304,7 @@ routing tier of each step (fast/balanced on Sonnet, pro/complex on Opus) and the
 reaches the browser. Files the agents produce are downloaded by the browser; the status chip reads
 "Claude on Microsoft Foundry connected" (or the provider in use).
 
-The hosted console, the designer and the storefront group all 129 agents by the work they do (strategy, analytics, design,
+The hosted console, the designer and the storefront group all 131 agents by the work they do (strategy, analytics, design,
 content, website optimization, engineering, quality, experimentation, compliance, activation, release), the blueprint's
 agents first in each group and a pack's agents beside them with the pack's tag (`CS`, `ARM`, `IS`, `VAI`); the order is
 `caf.core.spec.CATEGORY_ORDER`. A pack names its tag and each agent's category in its YAML. Blueprint agents run in
@@ -397,7 +399,7 @@ and the limits of the starter sets: [`docs/AGENT_EVALUATION.md`](docs/AGENT_EVAL
   surfaces and every local connector, using the offline model and the demo data; axe-core and Playwright paths in
   Chromium; vendor adapters' request/response shapes against mocked APIs; all 28 browser twins and all 8 playbooks in
   Chromium (offline and mock-Claude paths); statistics recomputed against scipy/statsmodels; an independent security
-  review (findings fixed and covered by `tests/test_security.py`). Agent packs (`tests/test_packs.py`): all 129
+  review (findings fixed and covered by `tests/test_security.py`). Agent packs (`tests/test_packs.py`): all 131
   agents registered and answering, the four runners (code, home against a stand-in studio, model against a stand-in
   model, twin offline), dry runs, every surface, and designed flows including a 50-step clone. IntelliSight and
   VoyagerAI (`tests/test_intellisight_voyagerai.py`): the engine's totals, year-over-year, monthly series, rates and

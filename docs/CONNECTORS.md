@@ -96,6 +96,9 @@ only its own run folders and its own `runs/_customers/<id>/`. Records written be
 `runs/_store/` and the `runs/_<kind>/` folders, which now belong to the operator's own runs: customers start with empty
 stores.
 
+`tools` and `agents` are the two kinds that reach an agent or a tool server outside this layer; what they are for, their rules and their
+settings are in [OUTSIDE.md](OUTSIDE.md).
+
 ## Verification legend
 
 | Label | Meaning |
@@ -161,6 +164,10 @@ need the snippet in [Settings to add](#settings-to-add).
 | crm (new) | `none` | - | empty frame, `available=False` | No-op |
 | crm (new) | `salesforce` | **`login_url`**, **`client_id`**, **`client_secret`** or `access_token`+`instance_url`, `object` (Contact/Lead), `api_version`, `field_map`, `lifecycle_values`, `where`, `segments` | same columns | Mock-contract |
 | crm (new) | `hubspot` | **`access_token`**, `property_map`, `search_path`, `segments` | same columns | Mock-contract |
+| tools | `file` (default) | `path` (sample_data/outside/tools.json) | `list_tools(server) -> [{name,title,description,input_schema,reads_only,server}]`, `call(tool, arguments, server) -> {tool,server,text,data}` | E2E-local |
+| tools | `mcp` | **`url`**, `token` (or `token_url` + `client_id` + `client_secret`, `scope`), `header`, `allow`, `reads`, `writes`, `trust_hints`, `timeout_s`; a further server as `<name>_url`, `<name>_token` | same; a tool that is not read-only is proposed as a held `tools.call` | Mock-contract, and this layer's own MCP endpoint as the server |
+| agents | `file` (default) | `path` (sample_data/outside/agents.json) | `about(agent)`, `send(text, data, agent, task_id, context_id) -> {agent,name,task_id,context_id,state,text,data,artifacts}`, `follow(task_id)` | E2E-local |
+| agents | `a2a` | **`url`**, the same credential settings, `endpoint`, `version`, `tenant`, `ask_first`, `follow_s`, `poll_s`, `timeout_s`; a further agent as `<name>_url` | same | Mock-contract, and this layer's own A2A endpoint as the agent |
 
 ### Endpoints and auth at a glance
 

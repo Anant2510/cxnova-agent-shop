@@ -96,6 +96,8 @@ def _tier(value: str) -> Tier:
 def independence(pack: Pack, agent: PackAgent) -> str:
     """Who does the agent's work, in one line for its page."""
     home = pack.home
+    if agent.independence:
+        return " ".join(agent.independence.split())
     if agent.code and agent.code_only:
         return (f"Declared in the {pack.name} pack; calculated by its own code on this layer. No model is called, so the same input gives "
                 f"the same result on any model and in any cloud")
@@ -116,7 +118,8 @@ def build_agent_class(pack: Pack, agent: PackAgent) -> type[BaseAgent]:
     spec = AgentSpec(
         id=agent.id, name=agent.name, category=_category(agent.category), summary=agent.summary,
         kind=(AgentKind.DETERMINISTIC if agent.code_only else AgentKind.HYBRID) if agent.code else AgentKind.LLM, tier=_tier(agent.tier),
-        connectors=[], keywords=agent.keywords, produces=sorted({p for a in agent.actions for p in a.produces}), feeds=agent.feeds,
+        connectors=list(agent.connectors), side_effects=list(agent.side_effects),
+        keywords=agent.keywords, produces=sorted({p for a in agent.actions for p in a.produces}), feeds=agent.feeds,
         primary_inputs=["request"], description=agent.description or agent.summary, use_cases=agent.use_cases,
         pack=pack.id, pack_name=pack.name, accelerator=agent.accelerator or agent.family,
         actions=[{"id": a.id, "title": a.title, "produces": a.produces, "output_keys": a.output_keys, "needs_home": a.needs_home or agent.needs_home,
@@ -235,6 +238,7 @@ def serve(pack: Pack, agent: PackAgent, inputs: dict[str, Any], ctx: Any) -> dic
         if not reasons:
             reasons.append("no model connected: this is the sample output of the agent's contract, not work on your request")
     stood_in = served["runner"] in ("model", "twin")   # nothing that can run, change or observe anything did the work
+    reasons += [str(r) for r in served.get("reasons") or [] if r]   # what the agent's own code says is short of a finished result
     if agent.verify and served["runner"] != "code":   # the model writes, the code checks: arithmetic is never the model's to decide
         try:
             served = run_verify(agent, action, inputs, served, ctx) or served
@@ -297,7 +301,10 @@ def serve(pack: Pack, agent: PackAgent, inputs: dict[str, Any], ctx: Any) -> dic
         provenance["home"] = served["home"]
     if reasons:
         provenance["degraded_reasons"] = reasons
-    return {"output": output, "summary": summary, "checks": checks, "artifacts": refs, "provenance": provenance}
+    # what the agent's code proposes and does not do itself (a call that changes something): held like any agent's action,
+    # and refused by BaseAgent.run unless the agent declares it (side_effects) on a system it declares (connectors)
+    actions = [a for a in served.get("actions") or [] if isinstance(a, dict)] if served["runner"] == "code" else []
+    return {"output": output, "summary": summary, "checks": checks, "artifacts": refs, "provenance": provenance, "actions": actions}
 
 
 def _hook(spec: str) -> Any:

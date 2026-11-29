@@ -6,7 +6,7 @@ a sample. This page is the standard every agent is held to, how it is enforced, 
 
 ## The standard
 
-**1. Every action says what its figures rest on.** One of five, declared per action as `basis`:
+**1. Every action says what its figures rest on.** One of six, declared per action as `basis`:
 
 | Basis | Meaning | What the runtime does |
 |---|---|---|
@@ -15,6 +15,7 @@ a sample. This page is the standard every agent is held to, how it is enforced, 
 | `judgement` | A model's assessment: a score, a rating, a forecast | The model is told to say what each rests on; the result carries a check saying the figures are an assessment |
 | `measured` | An observation of a system: results, history, a scan | A model may only repeat figures found in its inputs. With none, the result says "not measured" and is degraded |
 | `executed` | Something is run or changed outside this layer: a test run, a send, a deploy | A dry run unless the platform did it: the plan, with no result figures, flagged `dry_run` |
+| `outside` | The work is done by a tool or an agent somebody else runs ([OUTSIDE.md](OUTSIDE.md)) | The layer hands it over and passes back the answer. Nothing stands in when that fails, and it vouches for none of what comes back |
 
 Every result reports the basis in force in `provenance.basis`, and the portal shows it next to the status.
 

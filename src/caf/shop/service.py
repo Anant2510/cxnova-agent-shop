@@ -398,7 +398,7 @@ class ShopService:
                                    "group": "store" if kind in STORES else "service" if kind in SERVICES else "yours",
                                    "connected": bool(own), "connection": vault.mask(own) if own else None,
                                    "provider": (own or {}).get("provider"), "ready": False, "needs": [], "error": None,
-                                   "can_connect": [{**hp, "secret": [k for k in hp["needs"] if vault.is_secret(k)]}
+                                   "can_connect": [{**hp, "secret": [k for k in hp["needs"] + hp["offers"] if vault.is_secret(k)]}
                                                    for hp in (provider_help(kind, p) for p in external_providers(kind))]}
             try:
                 cfg, owner = hub.config_for(kind)

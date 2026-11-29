@@ -46,6 +46,8 @@ DEFAULT_PROVIDERS = {
     "store": "sqlite",
     "shortlink": "sqlite",
     "crm": "csv",
+    "tools": "file",
+    "agents": "file",
 }
 
 SERVICES = ("ingestion", "crawler", "search", "translation")   # the layer's own services: the server's, for every customer's run
@@ -66,6 +68,8 @@ KINDS = {
     "newswire": ("Newswire", "Press release distribution"),
     "crm": ("CRM", "Contacts and their history"),
     "warehouse": ("Data warehouse", "Read with SQL"),
+    "tools": ("Tool server", "Tools on an MCP server that a step can call"),
+    "agents": ("Outside agent", "An agent that runs elsewhere and speaks A2A, that a step can hand a task to"),
     "search": ("Web search", "Finding pages on the public web"),
     "crawler": ("Web fetching", "Reading public web pages"),
     "translation": ("Translation", "Machine translation"),
@@ -129,6 +133,7 @@ def provider_help(kind: str, provider: str) -> dict[str, Any]:
         listed = re.sub(r"\(([A-Z][A-Z0-9_]{3,})(, |\))", lambda m: "(" if m.group(2) == ", " else "", listed).replace(" ()", "")
         listed = re.sub(r",?\s*engine_options \([^)]*\)", "", listed).strip()
     return {"provider": provider, "what": doc.split(". ")[0].rstrip(".")[:160], "needs": list(getattr(cls, "required", ()) or ()),
+            "offers": list(getattr(cls, "offered", ()) or ()),   # settings most connections of it also give: a form asks for them, and may be left empty
             "settings": listed[:600]}
 
 

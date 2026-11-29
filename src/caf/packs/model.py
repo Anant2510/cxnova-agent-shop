@@ -24,6 +24,8 @@ generated from another product's configuration, so a regeneration does not lose 
     measured    figures that are observations of a system (analytics, test results, campaign outcomes): only the product that
                 measures, the agent's code or the inputs can supply them; a model is told to report none it was not given
     executed    the action runs or changes something (a test run, a scan, a publish, a send): modelled, it is a dry run
+    outside     the work is done outside this layer, by a tool or an agent somebody else runs: this layer hands it over
+                and passes back the answer, and vouches for none of it
 
 See caf.quality for the audit that holds every pack to this, and docs/AGENT_QUALITY.md.
 """
@@ -45,7 +47,7 @@ from ..config import get_settings
 AGENT_ID = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
 
-BASES = ("calculated", "authored", "judgement", "measured", "executed")
+BASES = ("calculated", "authored", "judgement", "measured", "executed", "outside")
 
 
 class PackInput(BaseModel):
@@ -72,7 +74,7 @@ class PackAction(BaseModel):
     artifacts: list[dict[str, Any]] = Field(default_factory=list, description="[{type, required, keys}] from the home contract")
     example: dict[str, Any] | None = Field(default=None, description="a sample result: the twin's answer and the shape shown to the model")
     needs_home: bool = Field(default=False, description="only the home product can really do it (publish, send, deploy); here it is a dry run")
-    basis: str = Field(default="", description="what the action's figures rest on: calculated | authored | judgement | measured | executed "
+    basis: str = Field(default="", description="what the action's figures rest on: calculated | authored | judgement | measured | executed | outside "
                                                "(see the module's notes); empty: not classified yet, treated as authored and reported by the audit")
     evidence: list[str] = Field(default_factory=list, description="for a measured action: the inputs that carry the measurements when the caller has them")
 
@@ -124,6 +126,11 @@ class PackAgent(BaseModel):
     capabilities: list[dict[str, Any]] = Field(default_factory=list, description="what the agent can and cannot do, for its page: [{id, name, predicts|does, needs}]")
     selftest: dict[str, Any] = Field(default_factory=dict, description="inputs the agent's self-test runs on (a bundled sample), so a check of the "
                                                                        "agent exercises its real work and not only its contract")
+    connectors: list[str] = Field(default_factory=list, description="the kinds of system the agent's code reaches (tools, agents, crm ...): what "
+                                                                    "its page and its MCP tool say it touches, and the only ones it may act on")
+    side_effects: list[str] = Field(default_factory=list, description="the actions the agent's code may propose (`tools.call`): each is held "
+                                                                      "for a person like any other agent's, and no other is carried out")
+    independence: str = Field(default="", description="who does the agent's work, in one line for its page (worked out from the runners when empty)")
 
     @field_validator("id")
     @classmethod

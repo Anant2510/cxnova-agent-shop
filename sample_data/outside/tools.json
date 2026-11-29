@@ -1,0 +1,51 @@
+{
+  "server": {"name": "Meridian Mutual service desk (sample)",
+             "note": "A sample tool server that ships with this layer. It answers from this file and reaches nothing."},
+  "tools": [
+    {
+      "name": "find_policy",
+      "title": "Find a policy",
+      "description": "Look up a home insurance policy by its number: the holder's segment, the cover it carries and its renewal date.",
+      "inputSchema": {"type": "object", "properties": {"policy_number": {"type": "string", "description": "The policy number, e.g. MM-HO-204815"}},
+                      "required": ["policy_number"]},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false},
+      "answers": [
+        {"when": {"policy_number": "MM-HO-204815"},
+         "text": "Policy MM-HO-204815: home insurance, buildings and contents, flood cover included. Renews on 2027-03-01. Holder segment: homeowners in a flood-risk postcode.",
+         "data": {"policy_number": "MM-HO-204815", "product": "home", "cover": ["buildings", "contents", "flood"], "renews_on": "2027-03-01",
+                  "segment": "homeowners in a flood-risk postcode", "status": "in force"}},
+        {"when": {"policy_number": "MM-HO-118402"},
+         "text": "Policy MM-HO-118402: home insurance, buildings only, no flood cover. Renews on 2026-12-15. Holder segment: first-time buyers.",
+         "data": {"policy_number": "MM-HO-118402", "product": "home", "cover": ["buildings"], "renews_on": "2026-12-15",
+                  "segment": "first-time buyers", "status": "in force"}}
+      ],
+      "otherwise": "there is no policy with that number in the sample (try MM-HO-204815)"
+    },
+    {
+      "name": "list_open_requests",
+      "title": "List open service requests",
+      "description": "The service requests that are open for a policy.",
+      "inputSchema": {"type": "object", "properties": {"policy_number": {"type": "string", "description": "The policy number"}},
+                      "required": ["policy_number"]},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false},
+      "answers": [
+        {"when": {"policy_number": "MM-HO-204815"},
+         "text": "1 open request for MM-HO-204815: SR-3391, 'Add a second named person to the policy', opened 2026-11-20.",
+         "data": {"requests": [{"id": "SR-3391", "subject": "Add a second named person to the policy", "opened_on": "2026-11-20"}]}},
+        {"when": {}, "text": "No open requests.", "data": {"requests": []}}
+      ]
+    },
+    {
+      "name": "open_service_request",
+      "title": "Open a service request",
+      "description": "Open a service request on a policy, for the service desk to pick up.",
+      "inputSchema": {"type": "object", "properties": {"policy_number": {"type": "string", "description": "The policy the request is about"},
+                                                        "subject": {"type": "string", "description": "What is asked, in one line"},
+                                                        "details": {"type": "string", "description": "What the service desk needs to know"}},
+                      "required": ["policy_number", "subject"]},
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+      "records": "service_requests",
+      "prefix": "SR"
+    }
+  ]
+}

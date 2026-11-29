@@ -263,11 +263,12 @@
     const fields = h("div"), more = h("textarea", { style: "min-height:110px", spellcheck: "false" });
     const chosen = () => r.can_connect.find(x => x.provider === pick.value);
     const draw = () => { const p = chosen(), same = have.provider === p.provider, rest = {};
-      if (same) Object.keys(have).forEach(k => { if (k !== "provider" && !p.needs.includes(k)) rest[k] = have[k]; });
+      const asked = p.needs.concat(p.offers || []);   // what it cannot do without, then what most connections of it also set
+      if (same) Object.keys(have).forEach(k => { if (k !== "provider" && !asked.includes(k)) rest[k] = have[k]; });
       more.value = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : "";
       clear(fields).append(h("div", { class: "stack" }, h("p", { class: "small" }, p.what + "."),   // h() takes lists and nulls; a bare append() would print them
-        p.needs.map(k => { const secret = p.secret.includes(k), kept = same && have[k] === "***";
-          return h("label", { class: "f" }, h("code", null, k), h("input", { type: secret ? "password" : "text", name: k, autocomplete: "off", value: same && !secret && have[k] != null ? String(have[k]) : "", placeholder: kept ? "stored: leave empty to keep it" : "" })); }),
+        asked.map(k => { const secret = p.secret.includes(k), kept = same && have[k] === "***";
+          return h("label", { class: "f" }, h("code", null, k), p.needs.includes(k) ? null : h("span", { class: "xs muted" }, " optional"), h("input", { type: secret ? "password" : "text", name: k, autocomplete: "off", value: same && !secret && have[k] != null ? String(have[k]) : "", placeholder: kept ? "stored: leave empty to keep it" : "" })); }),
         p.settings ? h("p", { class: "xs muted" }, "All its settings: " + p.settings + ". Put any beyond the fields above in More settings.") : null)); };
     pick.onchange = draw; draw();
     const prefix = c.id.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_";
@@ -275,7 +276,7 @@
     dialog((r.connected ? "Edit " : "Connect ") + c.name + "'s " + called, h("form", { class: "stack", onsubmit: async (e) => { e.preventDefault();
       const p = chosen(), same = have.provider === p.provider, connection = { provider: p.provider };
       if (more.value.trim()) { try { Object.assign(connection, JSON.parse(more.value)); } catch (err) { return toast("More settings is not valid JSON: " + err.message, 5000); } }
-      p.needs.forEach(k => { const v = e.target.elements[k].value.trim(); if (v) connection[k] = v; else if (same && have[k] === "***") connection[k] = "***"; });
+      p.needs.concat(p.offers || []).forEach(k => { const v = e.target.elements[k].value.trim(); if (v) connection[k] = v; else if (same && have[k] === "***") connection[k] = "***"; });
       try { const saved = await api(url, { method: "PUT", body: { connection } }); $("#dlg").close();
         toast(saved.ready ? "Connected. " + c.name + "'s next run uses it." : "Saved. It still needs: " + (saved.needs || []).join(", "), 6000); select(c.id); } catch (err) { toast(err.message, 9000); } } },
       h("label", { class: "f" }, "Product", pick), fields,
