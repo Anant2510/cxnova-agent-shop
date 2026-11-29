@@ -170,6 +170,30 @@ class NotifyPolicy(BaseModel):
         return value or None
 
 
+class DisclosurePolicy(BaseModel):
+    """What is said of what a model wrote for this account (caf.core.disclosure). Unset: the server's setting."""
+
+    mark: bool | None = Field(default=None, description="Results say, for a machine to read, whether a model wrote any of them, and each "
+                              "run keeps a signed list of its files. Unset: as the server is set (on)")
+    label: str | None = Field(default=None, max_length=200, description="A visible line, such as 'Generated with AI'. Unset: the server's")
+    show: list[str] | None = Field(default=None, description="Where the line is put: 'files' (the text files a model wrote), "
+                                   "'published' (what an agent proposes to publish). Unset: the server's")
+    responsible: str | None = Field(default=None, max_length=200, description="Who holds editorial responsibility for what the account "
+                                    "publishes. Recorded and shown in the governance report; it changes nothing an agent does")
+
+    @field_validator("show")
+    @classmethod
+    def _places(cls, value: list[str] | None) -> list[str] | None:
+        unknown = [p for p in value or [] if p not in ("files", "published")]
+        if unknown:
+            raise ValueError(f"unknown place(s) {unknown}; use 'files', 'published'")
+        return list(dict.fromkeys(value)) if value is not None else None
+
+    def over(self, server: dict[str, Any]) -> dict[str, Any]:
+        """The server's settings with what this account set laid over them."""
+        return {**(server or {}), **{k: v for k, v in self.model_dump().items() if v is not None}}
+
+
 class CustomerPolicy(BaseModel):
     version: int = 1
     signed_by: str | None = None
@@ -179,6 +203,7 @@ class CustomerPolicy(BaseModel):
     actions: ActionsPolicy = Field(default_factory=ActionsPolicy)
     limits: LimitsPolicy = Field(default_factory=LimitsPolicy)
     notify: NotifyPolicy = Field(default_factory=NotifyPolicy)
+    disclosure: DisclosurePolicy = Field(default_factory=DisclosurePolicy)
     connections: dict[str, dict[str, Any]] = Field(default_factory=dict, description="The customer's own systems, by kind: "
                                                    "{provider: ..., and that provider's settings}. Credentials are stored encrypted, "
                                                    "or named as `<setting>_env`: an environment variable on the server.")
@@ -363,7 +388,8 @@ class CustomerPolicy(BaseModel):
         update: dict[str, Any] = {"security": security}
         if customer_id:
             update["tenant"] = {"id": str(customer_id), "connections": {k: dict(v) for k, v in self.connections.items()},
-                                "access": self.access(), "owns_run": owns_run}
+                                "access": self.access(), "owns_run": owns_run,
+                                "disclosure": self.disclosure.over(getattr(settings, "disclosure", None) or {})}
         return settings.model_copy(update=update)
 
     def masker(self):

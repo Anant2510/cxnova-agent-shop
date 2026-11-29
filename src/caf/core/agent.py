@@ -22,7 +22,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import GenerateJsonSchema
 
-from . import untrusted
+from . import disclosure, untrusted
 from .context import RunContext
 from .jsonable import to_jsonable
 from .spec import AgentKind, AgentResult, AgentSpec, ArtifactRef, Check, PendingAction
@@ -277,6 +277,7 @@ class BaseAgent:
                     action.requires_approval = action.mandatory = True
         # `hold_actions`: a run that is nobody's work (a health check, a certification trial, an evaluation case) carries out
         # nothing that waits for approval, whatever the server is set to do with its customers' runs.
+        labelled = disclosure.label_actions(actx, actions)   # the visible line, when one is asked for, is in what a person is shown to approve
         auto = (actx.settings.auto_approve or bool(actx.options.get("auto_approve"))) and not actx.options.get("hold_actions")
         for action in actions:
             if action.status == "pending" and (not action.requires_approval or (auto and not action.mandatory)):
@@ -327,6 +328,9 @@ class BaseAgent:
             "llm": actx.llm.describe() if self.spec.kind != AgentKind.DETERMINISTIC else {"provider": "none"},
             "connectors": sorted(actx.used_connectors),
         })
+        ai = disclosure.apply(actx, self.spec.id, final.get("artifacts") or [], labelled)   # whether a model wrote any of it; the run's signed list of files
+        if ai is not None:
+            provenance["ai"] = ai
         if passages or quoted or earlier:
             provenance["safety"] = {"passages": len(passages), "repeated_in_result": steered, "quoted_in_result": len(quoted), "earlier_steps": earlier}
         warnings = list(final.get("warnings", [])) + refused

@@ -343,6 +343,11 @@ class ShopStore:
             row = db.execute("SELECT customer_id FROM runs WHERE run_id=?", (run_id,)).fetchone()
         return row["customer_id"] if row else None
 
+    def run_ids(self, customer_id: str) -> list[str]:
+        """Every run on record as this customer's."""
+        with self._db() as db:
+            return [r["run_id"] for r in db.execute("SELECT run_id FROM runs WHERE customer_id=? ORDER BY created_at", (customer_id,)).fetchall()]
+
     def forget_run(self, run_id: str) -> None:
         """Drop the record of whose run this was (its files are gone: caf.shop.lifecycle). Its lines on the meter stay."""
         with self._db() as db:

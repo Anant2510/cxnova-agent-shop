@@ -466,6 +466,23 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
         except ShopError as exc:
             raise _err(exc) from exc
 
+    @app.get("/shop/admin/api/governance")
+    def admin_governance(request: Request, account: str | None = None, since: str | None = Query(None, description="YYYY-MM-DD; default: 30 days back"),
+                         until: str | None = Query(None, description="YYYY-MM-DD; default: now"),
+                         format: str = Query("json", pattern="^(json|markdown)$")) -> Any:
+        """The governance report (caf.governance): the agents as an inventory of AI systems, how this installation is set,
+        and what happened in the period, for one account or for all. Read from records and settings; no model is called."""
+        require_admin(request)
+        from .. import governance
+
+        try:
+            doc = governance.report(shop.settings, since=since, until=until, account=account)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return Response(governance.render(doc), media_type="text/markdown; charset=utf-8") if format == "markdown" else doc
+
     @app.get("/shop/admin/api/usage")
     def admin_usage(request: Request, customer: str | None = None, month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")) -> dict[str, Any]:
         require_admin(request)

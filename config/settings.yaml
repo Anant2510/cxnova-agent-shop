@@ -229,6 +229,16 @@ approvals:
   # Mandatory gates (e.g. blog publish) hold either way. The CLI's --auto-approve is always available.
   allow_request_auto_approve: ${CAF_ALLOW_REQUEST_AUTO_APPROVE:-false}
 
+disclosure:
+  # What the layer says of what a model wrote (docs/GOVERNANCE.md). An account's policy can set its own.
+  # mark: every result says, for a machine to read, whether a model wrote any of it, and every run keeps a signed list
+  # of its files with the SHA-256 of each (runs/<run id>/provenance.json).
+  mark: ${CAF_AI_MARK:-true}
+  # A visible line, such as "Generated with AI", and where it is put: at the end of the text files a model wrote
+  # (files), of what an agent proposes to publish (published), or both (files,published). None while label is empty.
+  label: ${CAF_AI_LABEL:-}
+  show: ${CAF_AI_LABEL_ON:-}
+
 orchestrator:
   max_parallel: 4
   planner_tier: balanced

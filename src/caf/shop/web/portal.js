@@ -1064,7 +1064,9 @@
     const prov = (r && r.provenance) || {}, given = prov.inputs || {}, out = [];
     const chips = [prov.basis && BASIS[prov.basis] ? h("span", { class: "chip", title: "What the figures in this result rest on" }, BASIS[prov.basis]) : null,
       r && r.output && r.output.dry_run ? h("span", { class: "chip warn" }, "dry run: nothing was run or changed") : null,
-      prov.demo_data ? h("span", { class: "chip warn" }, "demo data, not yours") : null].filter(Boolean);
+      prov.demo_data ? h("span", { class: "chip warn" }, "demo data, not yours") : null,
+      prov.ai && prov.ai.generated ? h("span", { class: "chip", title: "A model wrote some or all of this result" + ((prov.ai.models || []).length ? " (" + prov.ai.models.join(", ") + ")" : "")
+        + (prov.ai.label ? ". It carries the line \u201c" + prov.ai.label.text + "\u201d" : "") }, "AI-generated") : null].filter(Boolean);
     if (chips.length) out.push(h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" }, chips));
     const read = Object.entries(given.records || {}).map(([k, n]) => k + ": " + n + " record" + (n === 1 ? "" : "s"));
     const helps = Object.entries(given.recommended_missing || {}).map(([k, v]) => k + " has no " + v.join(", "));

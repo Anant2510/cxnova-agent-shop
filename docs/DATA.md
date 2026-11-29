@@ -22,7 +22,7 @@ caf data backup D:\backups                      # a consistent copy, safe to tak
 | The usage meter | `<data>/shop.db` | No content: account, agent, outcome, tokens, cost, time | Kept | Erasing the account (`--keep-usage` leaves it) |
 | The audit log | `<data>/shop.db` | Who did what, from which address | Kept | Not removable: see below |
 | The run index, each run's state, decisions on held actions | `<data>/orchestrator.db` | Whatever a run was given and produced; who decided | `keep_runs_days` (30) after a run ends, or sooner by retention | Retention, erasure |
-| A run's files: its trace and what its agents produced | `<runs>/<run id>/` | Whatever the agents wrote | **For good, unless a retention is set** | Retention, erasure |
+| A run's files: its trace, what its agents produced, and the signed list of those files ([GOVERNANCE.md](GOVERNANCE.md)) | `<runs>/<run id>/` | Whatever the agents wrote | **For good, unless a retention is set** | Retention, erasure |
 | What an account's agents keep between runs (a quote bank, cached evidence, locally written exports and tasks) | `<runs>/_customers/<id>/` | Whatever they kept | Until the account is erased | Erasure |
 | An account's workspace (estate, brand voice, skills) | `<data>/workspaces/<id>.json` | What the account wrote there | Until replaced or erased | `caf shop workspace <id> --clear`, erasure |
 | An account's cases in DocuInsights | `<data>/docuinsights/c-<id>/` | The documents of each case | Until erased | Erasure |

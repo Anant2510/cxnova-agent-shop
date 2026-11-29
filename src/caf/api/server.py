@@ -40,7 +40,7 @@ from .. import __version__
 from ..config import get_settings
 from ..connectors import ConnectorHub
 from ..config import as_bool
-from ..core import LLM, RunContext, catalog, get_agent, telemetry
+from ..core import LLM, RunContext, catalog, disclosure, get_agent, telemetry
 from ..core.security import PolicyError, service_settings, validate_run_id
 from ..branding import PRODUCT
 from ..health import liveness, summary
@@ -103,6 +103,10 @@ class ApprovalRequest(BaseModel):
     decisions: dict[str, str] = Field(description="{'<step>/<action_id>' or '*': 'approve' | 'reject'}. Works while the run is "
                                                   "still going (approved actions execute at once) and at the approval gate")
     wait_s: float | None = Field(default=None, ge=0, le=3600, description=WAIT_HELP)
+
+
+class ProvenanceCheck(BaseModel):
+    sha256: str = Field(description="The SHA-256 of a file, as 64 hexadecimal characters", min_length=64, max_length=64)
 
 
 class ContinueRequest(BaseModel):
@@ -745,6 +749,28 @@ def create_app() -> FastAPI:
         if not target.is_relative_to(folder) or not target.is_file():
             raise HTTPException(404, "artifact not found")
         return FileResponse(target, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+
+    @app.get("/runs/{run_id}/provenance")
+    def provenance(request: Request, run_id: str) -> dict[str, Any]:
+        """The run's list of the files it produced: the SHA-256 of each, whether a model wrote it, when, and this layer's
+        signature over the list. `check` says whether the signature holds and whether each file is still what it was."""
+        own_run(request, run_id)
+        run_folder(run_id)
+        doc = disclosure.read(settings, run_id)
+        if doc is None:
+            raise HTTPException(404, "This run kept no list of files: it produced none, or marking is switched off.")
+        return {**doc, "check": disclosure.verify(settings, doc)}
+
+    @app.post("/provenance/check")
+    def provenance_check(request: Request, req: ProvenanceCheck) -> dict[str, Any]:
+        """Did a run of this layer produce a file with this SHA-256? An account is answered from its own runs, the
+        operator from every run kept here. A file that was edited since has another hash and is not found."""
+        cust = customer(request)
+        try:
+            found = disclosure.find(settings, req.sha256, shop.store.run_ids(cust["id"]) if cust else None)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"sha256": req.sha256.lower(), "known": bool(found), "matches": found}
 
     @app.get("/runs/{run_id}/trace")
     def trace(request: Request, run_id: str,

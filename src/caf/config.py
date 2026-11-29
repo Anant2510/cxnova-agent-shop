@@ -148,6 +148,7 @@ class Settings(BaseModel):
     approvals: dict[str, Any] = Field(default_factory=dict)
     orchestrator: dict[str, Any] = Field(default_factory=dict)
     security: dict[str, Any] = Field(default_factory=dict)
+    disclosure: dict[str, Any] = Field(default_factory=dict)   # what is said of what a model wrote (caf.core.disclosure)
     # Set on the settings of a customer's run (CustomerPolicy.settings_for), empty for the operator's own: who the run is
     # for, the systems that customer connected (as stored: credentials still encrypted) and what its policy lets agents do
     # with each. The connector hub and the security policy read it; see ConnectorHub and Policy.
@@ -203,6 +204,7 @@ def load_settings(path: str | Path | None = None) -> Settings:
         approvals=raw.get("approvals", {}),
         orchestrator=raw.get("orchestrator", {}),
         security={k: v for k, v in (raw.get("security") or {}).items() if k != "mode"},  # the mode is set by the surface
+        disclosure=raw.get("disclosure") or {},
         runs_dir=runs_dir,
         skills_dirs=skills,
         prompts_dirs=prompts,

@@ -62,6 +62,12 @@ actions:
   # approvers_only: true     # only the people named above, signed in, decide; the account's key cannot. Needs single
   #                          # sign-on on the server and each of them added to the account first (docs/IDENTITY.md)
 
+disclosure:                                  # what is said of what a model wrote (docs/GOVERNANCE.md); unset: as the server is set
+  # mark: true                               # results and a signed list of each run's files say what a model wrote (on by default)
+  label: Generated with AI                   # a visible line; leave out for none
+  show: [published]                          # where it is put: published (e-mails, pages, releases an agent proposes), files
+  responsible: Dana Whitfield, Head of Content   # who holds editorial responsibility for what is published; recorded, not enforced
+
 notify:                                      # who is told when something on the account needs a person (docs/AUTOMATION.md)
   events: [approval.waiting, run.failed, spend.alert]
   email: [marketing-ops@customer.example]    # an action that waits also goes to actions.approvers
