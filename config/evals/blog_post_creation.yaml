@@ -1,0 +1,30 @@
+# Reference cases for Blog Post Creation. A model researches and writes the post: evaluate it on a live model.
+agent: blog_post_creation
+cases:
+  - id: storm-damage-claim-guide
+    about: A how-to post for homeowners, around 900 words, from one reference page
+    inputs:
+      topic: How to make a home insurance claim after storm damage
+      primary_keyword: home insurance claim
+      secondary_keywords: [storm damage, claims adjuster]
+      audience: Homeowners preparing for winter storms
+      target_word_count: 900
+      author: Maya Okafor, Senior Claims Adjuster
+      source_urls: [https://www.meridian-mutual.example/blog/claims-tips.html]
+    expect:
+      - {status: [needs_approval], why: "Publishing is proposed and always held for a person."}
+      - {action: cms.publish}
+      - {has: [title, slug, meta_description, markdown]}
+      - {count: outline, min: 3}
+      - {number: word_count, min: 600, max: 1300}
+      - {check: structure.h1}
+      - {check: seo.keyword_title_h1}
+      - {check: brand.banned_phrases}
+      - {check: facts.claims_need_source}
+      - {contains: ["storm damage"], in: markdown}
+      - {not_contains: ["[offline]", "lorem ipsum", "As an AI", "[insert"]}
+    rubric:
+      - It takes a homeowner through making a claim after storm damage in the order they would do it.
+      - Every factual claim about how claims are handled is tied to one of the listed sources, or is plainly general advice.
+      - It reads as written by a claims adjuster for homeowners, in plain words, with insurance terms explained where they appear.
+      - The headings alone would let a reader find the step they need.

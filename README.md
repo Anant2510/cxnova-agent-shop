@@ -345,11 +345,20 @@ given to their runs only. A customer's run that falls back to the bundled demo c
 ```bash
 caf agents audit                                        # what every pack agent declares, against the standard; exit 1 on a fail
 caf agents certify                                      # every agent run through wrong inputs and a misbehaving model
+caf agents evaluate                                     # the work itself, scored on reference cases; no live model unless --live
+caf agents evaluate --live --max-usd 2 --agent email_creation   # on the server's own model, under a spend cap
 caf run vai_predictive_propensity --set action=describe # what the propensity agent predicts, from what, with what minimum
 ```
 
 The standard and where each pack stands: [`docs/AGENT_QUALITY.md`](docs/AGENT_QUALITY.md). The propensity agent's
 predictions, parameters, method and calibration: [`docs/VOYAGERAI_PROPENSITY.md`](docs/VOYAGERAI_PROPENSITY.md).
+
+Whether the work is good is measured separately. `caf agents evaluate` runs each agent on reference cases
+(`config/evals/<agent>.yaml`: inputs a customer would send, what a good answer must contain, what a good answer is
+like), scores the result from 0 to 100 and shows the score on the agent's storefront page. It calls no live model unless
+asked; `--live` needs a spend cap, which is kept against the most each call can cost. An evaluation runs on the
+built-in providers as an account of its own and carries out no held action. How a case is scored, what the cap covers
+and the limits of the starter sets: [`docs/AGENT_EVALUATION.md`](docs/AGENT_EVALUATION.md).
 
 ## Extending
 
@@ -384,9 +393,13 @@ predictions, parameters, method and calibration: [`docs/VOYAGERAI_PROPENSITY.md`
   moving the blueprint's goals. The designer was driven end to end in Chromium. People (`tests/test_identity.py`):
   sign-in end to end against a stand-in OpenID Connect provider, in tests and in Chromium; what each role may do; who
   decided a held action on REST, MCP and A2A; the audit log and its chain; the agent card's signature, also verified
-  with the official A2A Python SDK.
+  with the official A2A Python SDK. Evaluation (`tests/test_evaluation.py`): the scoring, the spend cap (against a
+  stand-in provider that reports usage, long answers, no usage, and calls that do not come back) and that a run
+  touches nothing of the server's; the ten reference sets hold offline.
 * Needs your environment: real model calls (set a provider key and run `caf health --live`; add `--packs` for the
-  pack agents), the Campaign Studio home runner against the real studio, vendor adapters
+  pack agents), a first evaluation of the writing agents on your model (`caf agents evaluate --live --max-usd N`: their
+  reference sets have been checked offline for shape only), the Campaign Studio home runner against the real studio,
+  vendor adapters
   against live tenants (GA4, Adobe Analytics/Target/AJO/AEM, Optimizely, Braze, Jira ...), and single sign-on against
   your identity provider's tenant (Entra ID, Okta, Google). Open questions per vendor API are listed in
   `docs/CONNECTORS.md`.

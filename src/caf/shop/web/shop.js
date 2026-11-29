@@ -129,7 +129,7 @@
     "subscriptions.set": "Subscriptions set", "user.added": "Person added", "user.updated": "Person changed", "user.removed": "Person removed", "signin.ok": "Signed in",
     "signin.refused": "Sign-in refused", "signout": "Signed out", "approval.decided": "Held action decided", "approval.refused": "Decision refused", "flow.saved": "Flow saved",
     "flow.published": "Flow published", "flow.unpublished": "Flow unpublished", "flow.deleted": "Flow deleted", "request.status": "Access request updated",
-    "agents.checked": "Agents checked", "agent.made": "Agent made", "agent.removed": "Agent removed", "workspace.saved": "Workspace saved", "workspace.cleared": "Workspace cleared" };
+    "agents.checked": "Agents checked", "agents.evaluated": "Agents evaluated on the live model", "agent.made": "Agent made", "agent.removed": "Agent removed", "workspace.saved": "Workspace saved", "workspace.cleared": "Workspace cleared" };
   function auditDetail(d) {
     return Object.entries(d || {}).map(([k, v]) => {
       if (v && typeof v === "object" && !Array.isArray(v) && "from" in v && "to" in v) return k + ": " + v.from + " to " + v.to;
@@ -141,7 +141,7 @@
   function auditLog(opts) {
     const call = opts.api || api, rows = h("tbody"), more = h("button", { class: "btn sm", type: "button", hidden: true }, "Older entries"), state = h("p", { class: "muted small" }, "Loading…");
     const kind = h("select", { "aria-label": "Kind of entry", onchange: () => load(true) }, [["", "Everything"], ["policy", "Policies and systems"], ["user", "People"], ["key", "Keys"], ["subscriptions", "Subscriptions"],
-      ["customer", "Accounts"], ["approval", "Decisions on held actions"], ["signin", "Sign-ins"], ["flow", "Flows"]].map(([v, t]) => h("option", { value: v }, t)));
+      ["customer", "Accounts"], ["approval", "Decisions on held actions"], ["signin", "Sign-ins"], ["flow", "Flows"]].concat(opts.accounts ? [["agent", "Agents"]] : []).map(([v, t]) => h("option", { value: v }, t)));
     const checked = h("span", { class: "small" });
     let last = null;
     async function load(fresh) {

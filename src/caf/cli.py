@@ -47,6 +47,7 @@ def _print(obj: Any, as_json: bool = True) -> None:
 
 
 def cmd_agents(args: argparse.Namespace) -> int:
+    from .config import get_settings
     from .core import catalog
 
     if getattr(args, "what", None) == "certify":   # caf agents certify: every agent through the battery (caf.certify)
@@ -65,6 +66,60 @@ def cmd_agents(args: argparse.Namespace) -> int:
             Path(args.report).write_text(render(report, markdown=True), encoding="utf-8")
         _print(report) if args.json else print(render(report))
         return 0 if report["ok"] else 1
+    if getattr(args, "what", None) == "evaluate":   # caf agents evaluate: the work itself, on reference cases (caf.evaluate)
+        from . import evaluate as evaluation
+        from .evaluate import BASIS_SAYS, EvaluationError, evaluate, reference_sets, render
+
+        if args.list:   # what each agent would be measured on; runs nothing
+            rows = [r for r in reference_sets() if (not args.agent or r["id"] in args.agent) and (not args.pack or r["pack"] == args.pack)]
+            if args.json:
+                _print(rows)
+                return 0
+            for r in rows:
+                print(f"  {r['id']:<36} {r['kind']:<13} " + (f"! {r['problem']}" if r["problem"] else
+                      f"{r['cases']} case{'s' if r['cases'] != 1 else ''}, {r['expectations']} expectations, {r['criteria']} criteria   {r['source']}"))
+            own = sum(1 for r in rows if r["own_sample"])
+            print(f"\n{len(rows) - own} of {len(rows)} agents have a reference set under config/evals; the other {own} are measured on their own sample.")
+            return 2 if any(r["problem"] for r in rows) else 0
+
+        def tick(row: dict) -> None:
+            if not args.json:
+                said = (str(row["score"]) if row["score"] is not None else "not finished" if not row["complete"] else "BROKEN" if not row["holds"]
+                        else "shape holds" if row["basis"] == "offline" else "ran, no cases")
+                print(f"  {said:>13}  {row['id']:<38} {BASIS_SAYS[row['basis']].split(',')[0].split(':')[0]}", file=sys.stderr, flush=True)
+
+        try:
+            model = evaluation.live_model(args.max_usd, args.max_calls) if args.live else None   # refused here when the cap could not be kept
+            if not args.json:
+                print((f"--live: the cases run on the server's own model ({model.provider}) and those calls are billed there. {model.says()}")
+                      if model is not None else
+                      "No live model is called (--live --max-usd N measures the work on the server's own model).", file=sys.stderr, flush=True)
+            report = evaluate(agents=args.agent or None, pack=args.pack, live=args.live, max_usd=args.max_usd, max_calls=args.max_calls, llm=model,
+                              judged=not args.no_judge, judge_tier=args.judge_tier, cases=args.case or None, save=not args.no_save, progress=tick)
+        except EvaluationError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if args.live:   # who spent what on the server's model is an administrative fact: it goes in the audit log
+            try:
+                from .shop import get_shop
+
+                get_shop(get_settings()).identity.record("agents.evaluated", detail={
+                    "agents": len(report["agents"]), "cases": report["totals"]["cases"], "cost_usd": report["spend"]["usd"], "model_calls": report["spend"]["calls"],
+                    "provider": report["model"]["provider"], **({"stopped": report["stopped"]} if report["stopped"] else {})})
+            except Exception:  # noqa: BLE001 - the evaluation is done; the log is best effort here
+                pass
+        if args.report:
+            Path(args.report).write_text(render(report, markdown=True), encoding="utf-8")
+        _print(report) if args.json else print(render(report))
+        low = [r["id"] for r in report["agents"] if args.min_score is not None and r["score"] is not None and r["score"] < args.min_score]
+        if low and not args.json:
+            print(f"below {args.min_score}: {', '.join(low)}", file=sys.stderr)
+        rest = [r["id"] for r in report["agents"] if not r["complete"]] + report["not_reached"]
+        if args.live and rest and not args.json:   # the finished agents' scores are kept: say how to go on from there
+            print("To measure the rest, with a cap that has room for them: caf agents evaluate --live --max-usd N "
+                  + (" ".join(f"--agent {a}" for a in rest) if len(rest) <= 12 else f"--agent ... ({len(rest)} agents, listed above as not reached)"),
+                  file=sys.stderr)
+        return 0 if report["ok"] and not low else 1
     if getattr(args, "what", None) == "audit":   # caf agents audit: every pack agent against the quality standard
         from .quality import audit, render
 
@@ -575,12 +630,22 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="caf", description=f"{PRODUCT.name} ({PRODUCT.engine})")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("agents", help="list the agents; `audit` checks what each declares, `certify` runs each through the battery")
-    p.add_argument("what", nargs="?", choices=["audit", "certify"]); p.add_argument("--pack", help="audit, certify: one pack only (blueprint for the 28)")
-    p.add_argument("--agent", action="append", help="certify: only this agent (repeatable)")
+    p = sub.add_parser("agents", help="list the agents; `audit` checks what each declares, `certify` runs each through the battery, "
+                                      "`evaluate` measures the work on reference cases")
+    p.add_argument("what", nargs="?", choices=["audit", "certify", "evaluate"]); p.add_argument("--pack", help="audit, certify, evaluate: one pack only (blueprint for the 28)")
+    p.add_argument("--agent", action="append", help="certify, evaluate: only this agent (repeatable)")
     p.add_argument("--fast", action="store_true", help="certify: skip the large-input trial")
-    p.add_argument("--live", action="store_true", help="certify: run each agent's self-test on the server's own model (billed); by default no live model is called")
-    p.add_argument("--report", help="certify: also write the results as Markdown to this file")
+    p.add_argument("--live", action="store_true", help="certify: run each agent's self-test on the server's own model. evaluate: run the cases and the "
+                                                       "judge on it, under --max-usd or --max-calls. Billed there; by default no live model is called")
+    p.add_argument("--max-usd", type=float, help="evaluate --live: stop before the model call that could take the run past this many dollars")
+    p.add_argument("--max-calls", type=int, help="evaluate --live: stop after this many model calls")
+    p.add_argument("--no-judge", action="store_true", help="evaluate --live: do not have a model judge the criteria (the expectations alone are scored)")
+    p.add_argument("--judge-tier", default="balanced", choices=["fast", "balanced", "pro", "complex"], help="evaluate --live: the model tier that judges (default balanced)")
+    p.add_argument("--case", action="append", help="evaluate: only this case of the reference set (repeatable)")
+    p.add_argument("--min-score", type=int, help="evaluate: exit with 1 when a scored agent is below this")
+    p.add_argument("--list", action="store_true", help="evaluate: show what each agent would be measured on, and run nothing")
+    p.add_argument("--no-save", action="store_true", help="evaluate: do not keep the scores for the storefront")
+    p.add_argument("--report", help="certify, evaluate: also write the results as Markdown to this file")
     p.add_argument("--verbose", action="store_true", help="audit: list the info findings too")
     p.add_argument("--json", action="store_true"); p.set_defaults(fn=cmd_agents)
     p = sub.add_parser("describe"); p.add_argument("agent_id"); p.set_defaults(fn=cmd_describe)

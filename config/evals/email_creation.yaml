@@ -1,0 +1,47 @@
+# Reference cases for Email Creation. The writing is a model's, so these mean something on a live model only
+# (caf agents evaluate --live): offline, only the shape of the result is checked.
+agent: email_creation
+cases:
+  - id: webinar-invitation
+    about: An invitation to a free webinar, for homeowners in flood-exposed areas
+    inputs:
+      overview: Invite homeowners to our free webinar on getting their home flood-ready before winter, with a checklist for attendees.
+      target_audience: Homeowners in flood-exposed areas
+      call_to_action: Register for the webinar
+      cta_url: https://www.meridian-mutual.example/webinars/climate-ready-home
+    expect:
+      - {status: [needs_approval], why: "The export to the e-mail platform is proposed and held: nothing is sent."}
+      - {action: esp.export}
+      - {count: emails, min: 1, max: 1}
+      - {count: emails.0.subject_lines, min: 3}
+      - {equals: https://www.meridian-mutual.example/webinars/climate-ready-home, at: emails.0.cta_url, offline: true}
+      - {check: subject.length}
+      - {check: preheader.length}
+      - {check: compliance.unsubscribe}
+      - {check: content.cta}
+      - {contains: [webinar], in: emails.0.body_markdown}
+      - {words: emails.0.body_markdown, min: 60, max: 260}
+      - {not_contains: ["[offline]", "lorem ipsum", "{{", "[insert"]}
+    rubric:
+      - A homeowner can tell from the subject line and the first sentence what is offered and that it is free.
+      - The body gives a reason to attend that is about the reader's home, not about the company.
+      - It promises nothing the request did not give it, such as a date, a speaker, a prize or a discount.
+      - The call to action is one clear step, and the button text says what happens when it is pressed.
+
+  - id: one-variant-per-audience
+    about: The same invitation written for two more audiences
+    inputs:
+      overview: Invite people to our free webinar on getting a home flood-ready before winter, with a checklist for attendees.
+      target_audience: Homeowners in flood-exposed areas
+      audience_variants: [Independent insurance brokers, Landlords with several rental properties]
+      call_to_action: Register for the webinar
+      cta_url: https://www.meridian-mutual.example/webinars/climate-ready-home
+    expect:
+      - {count: emails, min: 3, max: 3, offline: true, why: "One for the main audience and one for each variant asked for."}
+      - {has: ["emails.*.subject", "emails.*.body_markdown", "emails.*.cta_text"]}
+      - {check: subject.length}
+      - {not_contains: ["[offline]", "lorem ipsum", "{{", "[insert"]}
+    rubric:
+      - Each variant speaks to its own audience, and a broker's or a landlord's reason to attend differs from a homeowner's.
+      - The three variants are not the same text with the audience's name swapped in.
+      - All three keep to the same facts about the webinar.

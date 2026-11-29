@@ -143,10 +143,10 @@ is recorded as the operator. A refused decision is in the audit log with its rea
 Written for every change to an account (created, renamed, suspended, run mode), a policy (which parts changed, by
 name and never by value, since a policy holds credentials), a connected system, a key (issued, revoked: its public
 prefix), a subscription, a person (added, role or status changed, removed), a flow (saved, published, unpublished,
-deleted), an access request, a made agent, a workspace, an agent check; for every sign-in, refused sign-in and
-sign-out; and for every decision on a held action, taken or refused. Each entry says when, who, from which address,
-on which account and what. Reading is not recorded, and runs are not repeated here: they have their own records under
-Runs.
+deleted), an access request, a made agent, a workspace, an agent check, an evaluation on the live model (what it
+spent); for every sign-in, refused sign-in and sign-out; and for every decision on a held action, taken or refused.
+Each entry says when, who, from which address, on which account and what. Reading is not recorded, and runs are not
+repeated here: they have their own records under Runs.
 
 Where to read it:
 

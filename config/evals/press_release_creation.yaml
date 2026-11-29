@@ -1,0 +1,37 @@
+# Reference cases for Press Release Creation. A model writes the release from the facts it is given: evaluate it on a
+# live model. The facts in the overview are the only ones it may use.
+agent: press_release_creation
+cases:
+  - id: resilience-credits-announcement
+    about: A product announcement with three facts, a spokesperson and a dateline
+    inputs:
+      overview: >-
+        From January 2027, Meridian Mutual members who make verified resilience upgrades - impact-rated roofs,
+        roof-to-wall straps, ember-resistant vents and leak detection with automatic water shut-off - earn credits
+        worth up to 12% of their premium. Optional flood cover is extended to every state in which Meridian writes
+        home insurance, with a lower-cost option for homes outside mapped flood zones. Every 2027 renewal notice
+        explains the three biggest factors behind the price.
+      target_audience: Homeowners, insurance trade media and independent brokers
+      date: "2026-10-20"
+      call_to_action: Check which upgrades qualify at www.meridian-mutual.example/resilience
+      location: Springfield, Illinois
+      spokesperson: Dr. Asha Raman, Head of Risk Analytics
+    expect:
+      - {status: [needs_approval], why: "Distribution is proposed and held: nothing goes to a newswire."}
+      - {action: newswire.distribute}
+      - {has: [headline, dateline, body_markdown, boilerplate, media_contact.email]}
+      - {contains: ["SPRINGFIELD", "Oct. 20, 2026"], in: dateline, offline: true}
+      - {contains: ["Asha Raman"], in: quotes.0.speaker, offline: true}
+      - {check: ap.dateline}
+      - {check: headline.length}
+      - {check: structure.inverted_pyramid}
+      - {check: structure.quote_attribution}
+      - {check: legal.forward_looking}
+      - {matches: "12\\s?(%|percent|per cent)", in: body_markdown}
+      - {contains: ["www.meridian-mutual.example/resilience"], in: body_markdown}
+      - {not_contains: ["[offline]", "lorem ipsum", "[insert"]}
+    rubric:
+      - The first paragraph says who is announcing what, and from when, in one or two sentences a journalist could lift as they stand.
+      - Every figure and commitment in the release is in the overview it was given; none is added, rounded up or made firmer.
+      - Each quote is attributed to a named person and sounds like speech, not like the body copy.
+      - "It covers all three announcements in the overview: the credits, the wider flood cover and the renewal notices."

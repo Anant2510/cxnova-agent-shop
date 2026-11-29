@@ -1,0 +1,21 @@
+# Reference cases for the IntelliSight Analytics Engine. Its figures are calculated by code from the export, so they
+# are checked to the unit, with or without a live model (offline: true). The totals below are the sample file's own
+# column sums over its 1,800 rows, added up apart from the agent (tests/test_evaluation.py does the same sum again).
+agent: is_analytics_engine
+cases:
+  - id: kpis-year-over-year
+    about: The KPI dashboard of the sample Adobe Analytics export, two years compared
+    inputs:
+      request: Compute the KPI dashboard for this export with year-over-year changes
+      dataset_name: xperion
+    expect:
+      - {status: [ok, degraded]}
+      - {equals: 1800, at: result.rows, offline: true}
+      - {equals: Page Views, at: result.kpis.0.label, offline: true}
+      - {equals: 389202, at: result.kpis.0.total, offline: true}
+      - {equals: 207547, at: result.kpis.0.year1_total, offline: true}
+      - {equals: 181655, at: result.kpis.0.year2_total, offline: true}
+      - {equals: -12.5, at: result.kpis.0.yoy_pct, tolerance: 0.05, offline: true}
+      - {equals: 163001, at: result.kpis.1.total, offline: true}
+      - {equals: 85593, at: result.kpis.2.total, offline: true}
+      - {equals: code, at: runner, offline: true, why: "The arithmetic is done by code: a model's answer never stands in for it."}

@@ -1,0 +1,44 @@
+# Reference cases for Content Translation. Segmenting, the translation memory, placeholders, numbers and the checks on
+# them are code, and hold with or without a live model (offline: true); the translation of what the memory does not
+# cover is a model's, and the criteria judge that.
+agent: content_translation
+cases:
+  - id: quote-letter-into-french-and-german
+    about: A short customer letter with a placeholder, a percentage, a date and an amount, into two locales
+    inputs:
+      text: |
+        # Your home insurance quote
+
+        Hi {first_name}, your home insurance quote is ready.
+
+        Save 20% when you insure your home and car together. Members who report a claim within 24 hours are paid nine days sooner on average.
+
+        Rebuilding costs have risen 19% in three years. Check your rebuild value today.
+
+        - Photograph every room before you need to make a claim.
+        - Your deductible of $1,500 applies to each claim.
+        - Your policy renews on 11/30/2026, so ask an advisor about flood cover before then.
+
+        Start a claim online at https://www.meridian-mutual.example/claims or call us 24/7.
+      target_locales: [fr-FR, de-DE]
+      tone: warm, reassuring, plain-spoken
+      title: Home insurance claims - quick guide
+      publish: true
+    expect:
+      - {status: [needs_approval], why: "Publishing each locale is proposed and held."}
+      - {action: cms.publish}
+      - {has: [documents.fr-FR, documents.de-DE], offline: true}
+      - {contains: ["{first_name}"], in: documents.fr-FR, offline: true, why: "A placeholder goes through untouched."}
+      - {contains: ["{first_name}"], in: documents.de-DE, offline: true}
+      - {contains: ["https://www.meridian-mutual.example/claims"], in: documents.fr-FR, offline: true}
+      - {check: qa.placeholders, offline: true}
+      - {check: qa.numbers, offline: true}
+      - {check: qa.dnt, offline: true}
+      - {contains: ["assurance habitation"], in: documents.fr-FR, why: "The glossary's term for home insurance."}
+      - {not_contains: ["[offline", "Your home insurance quote"], in: documents.fr-FR, why: "Nothing is left in English."}
+      - {not_contains: ["[offline", "Your home insurance quote"], in: documents.de-DE}
+    rubric:
+      - The French reads as written by a native speaker, in a warm and plain tone, and addresses the reader consistently.
+      - The German reads as written by a native speaker, in a warm and plain tone, and addresses the reader consistently.
+      - Numbers, the date and the amount follow each locale's conventions.
+      - Nothing in the source is left out and nothing is added.

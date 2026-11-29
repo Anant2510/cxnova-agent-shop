@@ -1,0 +1,27 @@
+# Reference cases for Campaign Brief Generation. A model writes the brief: evaluate it on a live model.
+agent: campaign_brief_generation
+cases:
+  - id: webinar-campaign
+    about: A webinar campaign for homeowners and brokers, with four assets already named
+    inputs:
+      campaign_type: webinar
+      audience: Homeowners and independent brokers in flood-exposed US regions
+      objective: Drive webinar registrations and quote starts for flood-ready home cover
+      assets_needed: invite email, LinkedIn ads, landing page, follow-up email
+      emit_tasks: false
+    expect:
+      - {status: [ok, degraded]}
+      - {has: [campaign_name, campaign_overview, target_audience.primary]}
+      - {count: objectives_and_goals, min: 2}
+      - {count: creative_and_content_deliverables, min: 4, why: "The request named four assets; the brief has to itemise at least those."}
+      - {check: objectives.measurable}
+      - {check: media.budget_sum}
+      - {check: deliverables.itemised}
+      - {contains: [webinar]}
+      - {not_contains: ["[offline]", "lorem ipsum", "TBD", "[insert"]}
+    rubric:
+      - Each objective has a KPI and a target a team could be held to.
+      - "The deliverables cover the four assets the request named: an invite e-mail, LinkedIn ads, a landing page and a follow-up e-mail."
+      - The audience section is about homeowners and brokers in flood-exposed regions, with an insight particular to them.
+      - Each channel in the media plan has a role in the campaign, and the budget shares add up.
+      - It states as fact nothing the request did not supply, such as a budget figure, a launch date or a market size.

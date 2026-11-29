@@ -644,11 +644,14 @@ class ShopService:
         tiers_by_agent: dict[str, set[str]] = {}
         for row in routes:
             tiers_by_agent.setdefault(row["agent"], set()).add(row["tier"])
+        from ..evaluate import scores
+
+        measured = scores(self.settings)   # {agent: {score, basis, evaluated_at}} for the agents evaluated on this server
         agents = []
         for entry in catalog():
             a = agents_by_id[entry["id"]]
             agents.append({**entry, "description": a.spec.description, "use_cases": a.spec.use_cases, "produces": a.spec.produces,
-                           "version": a.spec.version,
+                           "version": a.spec.version, "quality": measured.get(entry["id"]),
                            "model_tiers": sorted(tiers_by_agent.get(entry["id"]) or ({a.spec.tier.value} if a.spec.pack != "blueprint" else set())),
                            "price": self.price_of("agent", entry["id"])})
         flows = [self.flow_listing(f) for f in self.flows() if f.published]
@@ -668,7 +671,10 @@ class ShopService:
                 d = router.decide(agent_id, action["id"], agent_tier=agent.spec.tier)
                 steps.append({"agent": agent_id, "step": action["id"], "work": "modelled from the pack's skill", "tier": d.tier,
                               "effort": d.effort or "-", "source": d.source, "why": "; ".join(d.reasons)})
-        return {**desc, "model_steps": steps, "price": self.price_of("agent", agent_id)}
+        from ..evaluate import measured   # the agent's last kept evaluation: its score, what it rests on, the model and the date
+
+        return {**desc, "model_steps": steps, "price": self.price_of("agent", agent_id),
+                "quality": measured(agent_id, self.settings, version=agent.spec.version)}
 
     # ------------------------------------------------------------------------------- connection details
     def connection_info(self, customer: dict[str, Any], base_url: str, prefer_flow: str | None = None) -> dict[str, Any]:

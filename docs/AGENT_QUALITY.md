@@ -52,7 +52,8 @@ caf agents audit --pack voyagerai --verbose
 caf agents audit --json
 ```
 
-The audit reads what an agent declares. The battery runs it:
+The audit reads what an agent declares. Whether its work is any good is a third question, measured on reference cases
+by `caf agents evaluate` ([AGENT_EVALUATION.md](AGENT_EVALUATION.md)). The battery runs it:
 
 ```bash
 caf agents certify                              # every agent through every trial; exit code 1 on a failed trial
@@ -68,7 +69,8 @@ misbehave, repeatability for calculating agents, and dry-run honesty for actions
 model is called, whatever model the server is configured with: the model trials use a scripted one that misbehaves on
 purpose, every other trial the offline model that answers from this layer's own samples (`src/caf/certify.py`). `--live`
 runs each agent's self-test, and only that, on the server's own model; those calls are billed there, and the report says
-which model it was. Run it where the agents run, because an agent can pass on one machine and fail on another that lacks
+which model it was. A trial carries out no action that waits for approval, on a server set to `CAF_AUTO_APPROVE=true`
+too. Run it where the agents run, because an agent can pass on one machine and fail on another that lacks
 its tools (a browser, a statistics library).
 `tests/test_agent_battery.py` runs it on every pack agent in the build.
 

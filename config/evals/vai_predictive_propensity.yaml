@@ -1,0 +1,37 @@
+# Reference cases for VoyagerAI Predictive Propensity. Calculated from the passenger's events by the scorecard in
+# config/voyagerai/propensity.yaml: no model takes part, so a figure here is right or wrong, not better or worse.
+agent: vai_predictive_propensity
+cases:
+  - id: churn-from-events
+    about: Churn propensity for the sample passenger, counted from her events
+    inputs:
+      request: Calculate this passenger's churn propensity and name the drivers
+      sample: elena_chen
+    expect:
+      - {status: [ok]}
+      - {equals: 0.8854, at: result.score, tolerance: 0.0005}
+      - {equals: RETAIN CRITICAL, at: result.decision}
+      - {equals: 11, at: result.parameters_used}
+      - {equals: 1.0, at: result.coverage, tolerance: 0.0001}
+      - {equals: disruptions_28d, at: result.drivers.0.parameter, why: "The driver with the largest contribution is listed first."}
+      - {contains: ["counted from"], in: result.drivers.0.source, why: "Each driver says what it was counted from."}
+      - {check: "Calculated, not modelled"}
+
+  - id: refuses-on-too-little
+    about: A name and an id are not enough to calculate anything, and it says so instead of guessing
+    inputs:
+      request: Churn propensity
+      profile: {id: P-1, name: Sam Lee}
+    expect:
+      - {status: [error]}
+      - {contains: ["cannot be calculated", "0 of the model's 11 parameters"]}
+
+  - id: refuses-an-objective-it-has-no-model-for
+    about: An objective outside the scorecards is turned down with the ones there are
+    inputs:
+      request: Score upgrade propensity
+      objective: upgrade
+      sample: elena_chen
+    expect:
+      - {status: [error]}
+      - {contains: ["must be one of", "churn"]}

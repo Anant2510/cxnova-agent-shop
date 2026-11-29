@@ -1,0 +1,43 @@
+# Reference cases for QR Code Generation. Calculated: the codes are rendered and read back by code, no model takes part.
+agent: qr_code_generation
+cases:
+  - id: two-tracked-codes
+    about: Two codes for print, tagged for the campaign, in the brand colour
+    inputs:
+      urls: [https://www.meridian-mutual.example/products/home-insurance.html, https://www.meridian-mutual.example/quote.html]
+      utm_campaign: 2026q4_us_home_acquisition
+      utm_content: booth_banner
+      fill_color: "#0b3d6e"
+      print_width_mm: 35
+      scan_distance_cm: 30
+    expect:
+      - {status: [ok]}
+      - {count: codes, min: 2, max: 2}
+      - {contains: ["utm_source=print&utm_medium=qr&utm_campaign=2026q4_us_home_acquisition&utm_content=booth_banner"], in: codes.0.tagged_url}
+      - {equals: [true, null], any: true, at: codes.*.scan_verified, why: "Where a decoder is installed each code is read back from its image (null: none is installed). A code that did not read back is never handed over as good."}
+      - {number: codes.*.contrast_ratio, min: 7}
+      - {has: [codes.0.png_artifact, codes.0.svg_artifact, manifest_artifact]}
+
+  - id: flags-a-code-too-pale-to-scan
+    about: Light grey on white reads in a design file and fails at a bus stop
+    inputs:
+      url: https://www.meridian-mutual.example/quote.html
+      fill_color: "#c8c8c8"
+      back_color: "#ffffff"
+      shorten: false
+    expect:
+      - {finds: colour.contrast}
+      - {number: codes.0.contrast_ratio, max: 3}
+
+  - id: flags-a-code-printed-too-small
+    about: Eight millimetres wide, to be scanned from two metres
+    inputs:
+      url: https://www.meridian-mutual.example/quote.html
+      tag_utm: false
+      shorten: false
+      print_width_mm: 8
+      scan_distance_cm: 200
+    expect:
+      - {finds: [print.module_size, print.scan_distance]}
+      - {equals: "off", at: codes.0.utm}
+      - {equals: https://www.meridian-mutual.example/quote.html, at: codes.0.encoded_url}

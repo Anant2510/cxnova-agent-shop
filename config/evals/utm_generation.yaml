@@ -1,0 +1,60 @@
+# Reference cases for UTM Generation (caf agents evaluate). Everything this agent returns is calculated, so these
+# hold with any model, or with none.
+agent: utm_generation
+cases:
+  - id: campaign-from-parts
+    about: A campaign named from its parts and tagged for four channels
+    inputs:
+      base_url: https://www.meridian-mutual.example/products/home-insurance.html
+      campaign_parts: {year: "2026", quarter: q4, market: us, product: home, objective: acquisition}
+      channels: [email, paid_social, organic_social, qr]
+      content: hero_cta
+    expect:
+      - {status: [ok]}
+      - {equals: 2026q4_us_home_acquisition, at: campaign}
+      - {count: links, min: 4, max: 4}
+      - {equals: 2026q4_us_home_acquisition, at: links.*.campaign}
+      - {contains: ["utm_source=newsletter&utm_medium=email&utm_campaign=2026q4_us_home_acquisition&utm_content=hero_cta"], in: links.0.url}
+      - {equals: true, at: compliant}
+      - {check: campaign.naming}
+
+  - id: keeps-the-page-query
+    about: A landing page that already carries a query string keeps it, with the tags added after it
+    inputs:
+      base_url: https://www.meridian-mutual.example/quote.html?step=2
+      campaign: 2026q4_us_home_acquisition
+      channels: [email]
+    expect:
+      - {equals: "https://www.meridian-mutual.example/quote.html?step=2&utm_source=newsletter&utm_medium=email&utm_campaign=2026q4_us_home_acquisition", at: links.0.url}
+
+  - id: keeps-the-fragment-last
+    about: A link to a section of a page keeps its fragment at the end, where a browser expects it
+    inputs:
+      base_url: https://www.meridian-mutual.example/claims.html#how
+      campaign: 2026q4_us_home_acquisition
+      channels: [paid_search]
+      term: Flood Insurance Quote
+    expect:
+      - {matches: "utm_term=flood_insurance_quote#how$", in: links.0.url}
+      - {equals: flood_insurance_quote, at: links.0.term}
+      - {equals: cpc, at: links.0.medium}
+
+  - id: tidies-a-loose-name
+    about: A campaign typed loosely is brought to the naming convention
+    inputs:
+      base_url: https://www.meridian-mutual.example/
+      campaign: "Winter Sale!!"
+      channels: [email]
+    expect:
+      - {equals: winter_sale, at: campaign}
+      - {contains: ["utm_campaign=winter_sale"], in: links.0.url}
+
+  - id: flags-a-link-that-is-not-one
+    about: An address with no scheme is not a link a channel can use, and the result says so
+    inputs:
+      base_url: www.meridian-mutual.example
+      campaign: 2026q4_us_home_acquisition
+      channels: [email]
+    expect:
+      - {equals: false, at: compliant}
+      - {finds: url.valid}

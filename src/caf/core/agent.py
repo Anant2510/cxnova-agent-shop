@@ -251,7 +251,9 @@ class BaseAgent:
             if why:
                 action.status, action.result = "rejected", {"refused": why}
                 refused.append(f"{action.summary or action.kind} was not done. {why}.")
-        auto = actx.settings.auto_approve or bool(actx.options.get("auto_approve"))
+        # `hold_actions`: a run that is nobody's work (a health check, a certification trial, an evaluation case) carries out
+        # nothing that waits for approval, whatever the server is set to do with its customers' runs.
+        auto = (actx.settings.auto_approve or bool(actx.options.get("auto_approve"))) and not actx.options.get("hold_actions")
         for action in actions:
             if action.status == "pending" and (not action.requires_approval or (auto and not action.mandatory)):
                 self.execute_action(action, actx)

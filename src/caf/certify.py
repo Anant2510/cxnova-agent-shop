@@ -162,7 +162,7 @@ def attempt(agent: Any, inputs: Any, *, mode: str | None = None, customer: str |
 
     model = Scripted(mode) if mode else None
     llm = model or model_for_trial(None, live)
-    options = {"customer_id": customer} if customer else None
+    options = {"hold_actions": True, **({"customer_id": customer} if customer else {})}   # a trial carries out no held action
     t0 = time.perf_counter()
     try:
         ctx = RunContext.create(llm=llm, options=options) if llm else RunContext.create(options=options)

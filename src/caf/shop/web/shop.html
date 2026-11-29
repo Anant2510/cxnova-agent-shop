@@ -85,7 +85,8 @@
       h("h3", null, h("a", { href: BASE + "/shop/agents/" + a.id }, a.name)),
       h("p", { class: "summary" }, a.summary),
       h("div", { class: "row" }, h("span", { class: "chip ai" }, tierLabel(a.model_tiers)),
-        (a.connectors || []).slice(0, 3).map(c => h("span", { class: "chip" }, c))),
+        (a.connectors || []).slice(0, 3).map(c => h("span", { class: "chip" }, c)),
+        a.quality ? h("span", { class: "chip " + (a.quality.score >= 80 ? "good" : a.quality.score >= 60 ? "warn" : "bad"), title: "Measured on reference cases, " + (a.quality.basis === "calculated" ? "calculated" : "on a live model") + ". The agent's page says how." }, "quality " + a.quality.score) : null),
       h("div", { class: "foot" },
         h("span", { class: "price" }, money(p.monthly, p.currency), h("small", null, " /month · " + (p.included_runs || 0) + " runs, then " + money(p.per_run, p.currency) + (p.outcome ? " per " + p.outcome : " per run"))),
         h("button", { class: "btn sm right", type: "button", onclick: () => pick(a.id, card) }, picked.has(a.id) ? "Picked" : "Pick")));

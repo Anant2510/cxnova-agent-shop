@@ -18,7 +18,7 @@
 <script src="{{BASE}}/shop/static/shop.js"></script>
 <script>
 (function () {
-  const { api, h, $, clear, money, catClass, tierLabel, topbar, footer, pathTail, copy, BASE } = Shop;
+  const { api, h, $, clear, money, catClass, tierLabel, topbar, footer, pathTail, copy, when, BASE } = Shop;
   $("#top").replaceWith(topbar("shop"));
   $("#foot").replaceWith(footer());
   const id = pathTail();
@@ -33,6 +33,22 @@
     });
     return rows.length ? h("table", { class: "schema" }, h("thead", null, h("tr", null, h("th", null, "Field"), h("th", null, "Type"), h("th", null, "Meaning"))), h("tbody", null, rows))
       : h("p", { class: "muted small" }, "No fields.");
+  }
+  // What the last evaluation on this server found (caf agents evaluate): the score, what it rests on, and when.
+  function quality(q) {
+    if (!q) return h("div", { class: "panel stack" }, h("h4", null, "Measured quality"),
+      h("p", { class: "small muted" }, "Not evaluated on this server yet. An evaluation runs the agent on reference cases and scores what comes back."));
+    const part = (label, pair) => pair && pair[1] ? [h("dt", null, label), h("dd", null, Number(pair[0]).toLocaleString() + " of " + pair[1])] : null;
+    const p = q.parts || {};
+    const on = q.basis === "calculated" ? "Calculated: no model takes part in this agent's work, so the result is the same on every run."
+      : "On " + ((q.models || []).join(", ") || q.provider || "a live model") + (q.judged && q.judge ? "; criteria judged by " + q.judge : "") + ".";
+    return h("div", { class: "panel stack" }, h("h4", null, "Measured quality"),
+      h("div", { class: "row", style: "align-items:baseline" }, h("span", { class: "price", style: "font-size:22px" }, String(q.score), h("small", null, " of 100")),
+        h("span", { class: "chip " + (q.score >= 80 ? "good" : q.score >= 60 ? "warn" : "bad") }, q.score >= 80 ? "strong" : q.score >= 60 ? "mixed" : "weak")),
+      h("p", { class: "small muted" }, q.cases + (q.cases === 1 ? " reference case" : " reference cases") + (q.own_sample ? " (the agent's own sample)" : "") + ", " + when(q.evaluated_at) + ". " + on),
+      h("dl", { class: "kv small" }, part("Cases that ran", p.ran), part("Expectations met", p.expectations), part("Criteria judged met", p.rubric)),
+      q.current ? null : h("p", { class: "xs", style: "color:var(--kin)" }, "Measured on version " + q.version + "; the agent has changed since."),
+      h("p", { class: "xs muted" }, "A score is a measurement on these cases and this model, not a guarantee for yours."));
   }
   function snippet(a) {
     const base = location.origin + BASE;
@@ -68,6 +84,7 @@
             h("div", { class: "price", style: "font-size:22px" }, money(p.monthly, p.currency), h("small", null, " /month")),
             h("p", { class: "small muted" }, (p.included_runs || 0) + " runs included, then " + money(p.per_run, p.currency) + (p.outcome ? " per " + p.outcome : " per run") + "."),
             h("p", { class: "xs muted" }, p.note || "")),
+          quality(a.quality),
           h("div", { class: "panel stack" },
             h("h4", null, "Model steps"),
             (a.model_steps && a.model_steps.length) ? h("table", null, h("tbody", null, a.model_steps.map(s => h("tr", null, h("td", null, h("code", null, s.step)), h("td", { class: "muted" }, s.work), h("td", null, h("span", { class: "chip ai" }, s.tier + (s.effort && s.effort !== "-" ? " · " + s.effort : ""))))))) : h("p", { class: "small muted" }, "No model calls: this agent is deterministic code."),

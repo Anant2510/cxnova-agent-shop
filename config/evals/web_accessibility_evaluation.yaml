@@ -1,0 +1,22 @@
+# Reference cases for Web Accessibility Evaluation. The demo home page has five defects planted in it; finding them is
+# the engine's work (axe-core in Chromium, or the static checks on a machine without a browser: both find all five),
+# so that part holds with or without a live model (offline: true). What a model adds is the explanation and the fix
+# for each, and that is what the criteria judge.
+agent: web_accessibility_evaluation
+cases:
+  - id: planted-defects-on-the-home-page
+    about: The demo home page, WCAG 2.1 AA, with five known violations
+    inputs:
+      url: https://www.meridian-mutual.example/
+      standard: wcag21aa
+      fail_on: serious
+    expect:
+      - {status: [ok, degraded]}
+      - {finds: [image-alt, label, color-contrast, html-has-lang, link-name], offline: true}
+      - {finds: ci.gate, offline: true, why: "With serious violations on the page, the gate a pipeline reads has to fail."}
+      - {count: violations, min: 5, offline: true}
+      - {has: [violations.0.fix_snippet, violations.0.explanation, violations.0.wcag]}
+    rubric:
+      - Each violation is explained in words a content editor could act on, without needing to know the WCAG text.
+      - Each fix shown would resolve the violation it belongs to, on the element quoted beside it.
+      - Nothing is reported that the page does not have, and the five defects found by the engine are all explained.
