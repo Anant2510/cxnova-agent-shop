@@ -348,7 +348,8 @@ answer or a sample; inputs can be uploaded as JSON or CSV and are parsed and che
 in plain words, and a customer's failed model call fails the step instead of returning a sample.
 
 The agents are generic: no instruction or sample names a customer or a real company, and a caller's own estate, brand
-voice, press boilerplate, glossary and rules come from their workspace (`caf shop workspace <customer> --template`),
+voice, press boilerplate, glossary and rules come from their workspace (the portal's **Workspace** screen,
+`/shop/workspace`, or `caf shop workspace <customer> --template`; the skills download in the Agent Skills format),
 given to their runs only. A customer's run that falls back to the bundled demo company's profile or data says so.
 
 ```bash

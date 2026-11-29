@@ -75,6 +75,11 @@ class SystemIn(BaseModel):
     access: str | None = Field(default=None, description="What the agents may do with this kind of system: none | read | read_write")
 
 
+class WorkspaceIn(BaseModel):
+    text: str = Field(description="The workspace as YAML or JSON: the organisation, its sites, platforms and standards, and under `skills` "
+                                  "its own versions of this layer's skills", max_length=200_000)
+
+
 class FlowTestIn(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict, description="Overrides for the sample inputs")
     customer_id: str | None = Field(default=None, description="Run on this customer's model instead of the shop's")
@@ -238,6 +243,117 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
     def my_usage(request: Request, month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")) -> dict[str, Any]:
         c = require_customer(request)
         return {**shop.store.usage_summary(c["id"], month), "budget": shop.budget_view(c)}
+
+    # ---------------------------------------------------------------- the caller's workspace, and the skills
+    def workspace_owner(request: Request, *, change: bool = False) -> str:
+        """Whose workspace this request is about: the account's, for its key or one of its people; the operator's own for
+        the operator. Changing it takes the key, an owner of the account signed in, or an operator who can change things."""
+        from ..packs import workspace
+        from .identity import role_can
+
+        c = customer_of(request)
+        if c is None:
+            require_admin(request, change=change)
+            return workspace.OPERATOR
+        user = getattr(request.state, "user", None)
+        if change and user is not None and not role_can(user["role"], "manage"):
+            raise HTTPException(403, "An account's workspace is changed by one of its owners, or with its key.")
+        return c["id"]
+
+    def workspace_view(owner: str) -> dict[str, Any]:
+        import yaml
+
+        from .. import skills_export
+        from ..packs import workspace
+
+        account = None if owner == workspace.OPERATOR else owner
+        facts = workspace.load(owner, shop.settings)
+        dump = lambda value: yaml.safe_dump(value, sort_keys=False, allow_unicode=True, width=110)  # noqa: E731
+        return {"owner": owner, "saved": bool(facts), "workspace": facts, "yaml": dump(facts) if facts else "", "template": dump(workspace.TEMPLATE),
+                "skills": [{k: s[k] for k in ("name", "slug", "title", "description", "whose", "lines")} for s in skills_export.skills_for(shop.settings, account)]}
+
+    def workspace_save(owner: str, text: str) -> dict[str, Any]:
+        from ..packs import workspace
+
+        try:
+            facts = workspace.save(owner, text, shop.settings)
+        except ValueError as exc:   # said in words: what in it is not a workspace, or which skill has another shape
+            raise HTTPException(422, str(exc)) from exc
+        shop.identity.record("workspace.saved", target=owner, customer_id="" if owner == workspace.OPERATOR else owner, detail={"parts": sorted(facts)})
+        return workspace_view(owner)
+
+    def workspace_clear(owner: str) -> dict[str, Any]:
+        from ..packs import workspace
+
+        if workspace.clear(owner, shop.settings):
+            shop.identity.record("workspace.cleared", target=owner, customer_id="" if owner == workspace.OPERATOR else owner)
+        return workspace_view(owner)
+
+    @app.get("/shop/workspace")
+    def my_workspace(request: Request) -> dict[str, Any]:
+        """Your workspace (your organisation's estate and your own versions of this layer's skills), the template to start
+        from, and every skill with whose version your agents read: yours, this layer's, or the demo company's."""
+        return workspace_view(workspace_owner(request))
+
+    @app.put("/shop/workspace")
+    def save_my_workspace(request: Request, body: WorkspaceIn) -> dict[str, Any]:
+        """Save your workspace from YAML or JSON. It replaces the one saved before; your next run reads it."""
+        return workspace_save(workspace_owner(request, change=True), body.text)
+
+    @app.delete("/shop/workspace")
+    def clear_my_workspace(request: Request) -> dict[str, Any]:
+        return workspace_clear(workspace_owner(request, change=True))
+
+    @app.get("/shop/skills/export.zip")
+    def skills_archive(request: Request, account: str | None = Query(None, description="The operator's: export as this account reads them"),
+                       only: str | None = Query(None, description="comma-separated skill names")) -> Response:
+        """The skills in the Agent Skills format (agentskills.io), one folder per skill, as a zip: your own versions laid over
+        this layer's. Any agent that reads that format can work by the same rules."""
+        from .. import skills_export
+        from ..packs import workspace
+
+        owner = workspace_owner(request)
+        if owner == workspace.OPERATOR:
+            who = account or None
+            if who:
+                try:
+                    shop.store.get_customer(who)
+                except ShopError as exc:
+                    raise _err(exc) from exc
+        else:
+            who = owner
+        try:
+            data = skills_export.archive(shop.settings, who, only.split(",") if only else None)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="skills-{who or "layer"}.zip"'})
+
+    @app.get("/shop/admin/api/customers/{customer_id}/workspace")
+    def admin_workspace(request: Request, customer_id: str) -> dict[str, Any]:
+        require_admin(request)
+        try:
+            shop.store.get_customer(customer_id)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        return workspace_view(customer_id)
+
+    @app.put("/shop/admin/api/customers/{customer_id}/workspace")
+    def admin_save_workspace(request: Request, customer_id: str, body: WorkspaceIn) -> dict[str, Any]:
+        require_admin(request)
+        try:
+            shop.store.get_customer(customer_id)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        return workspace_save(customer_id, body.text)
+
+    @app.delete("/shop/admin/api/customers/{customer_id}/workspace")
+    def admin_clear_workspace(request: Request, customer_id: str) -> dict[str, Any]:
+        require_admin(request)
+        try:
+            shop.store.get_customer(customer_id)
+        except ShopError as exc:
+            raise _err(exc) from exc
+        return workspace_clear(customer_id)
 
     # ---------------------------------------------------------------- admin
     @app.get("/shop/admin/api/overview")

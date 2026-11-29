@@ -109,6 +109,9 @@ suspended. The server stores a hash of the session, never the session itself.
 | `admin` | Everything the operator token can do, on every account |
 | `viewer` | Sees everything (accounts, policies with credentials masked, usage, the audit log) and changes nothing |
 
+An account's workspace (its estate and its own versions of the skills: [CUSTOMER_INTEGRATION.md](CUSTOMER_INTEGRATION.md))
+is read by all of its people and changed by its owners, or with its key.
+
 A customer's key acts as the account itself, as before: it sees, runs and decides, and manages nobody. An account's
 own owners cannot leave it without an owner (the operator can). A person sees their own account only, exactly as its
 key does: the same subscription, the same policy, the same runs.
@@ -216,6 +219,7 @@ GET    /shop/me/users                                POST, PATCH /{uid}, DELETE 
 GET    /shop/admin/api/audit?customer=&action=&actor=&since=&limit=&before=                         the operator
 GET    /shop/admin/api/audit/verify                                                                 the operator
 GET    /shop/me/audit?action=&limit=&before=                                                        an owner, signed in
+GET    /shop/workspace                               PUT {text}, DELETE                             an owner signed in, or the key
 GET    /.well-known/jwks.json                the key the agent card is signed with                  (public)
 ```
 

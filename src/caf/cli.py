@@ -698,6 +698,36 @@ def _size(n: int) -> str:
     return f"{n} B"
 
 
+def cmd_skills(args: argparse.Namespace) -> int:
+    """caf skills ...: this layer's skills, listed, or written out in the Agent Skills format (caf.skills_export)."""
+    from . import skills_export
+    from .config import get_settings
+    from .shop import ShopError, get_shop
+
+    settings = get_settings()
+    try:
+        if args.account:
+            get_shop(settings).store.get_customer(args.account)   # an account that is not there is said so, not exported as nobody's
+        if args.skills_cmd == "list":
+            rows = skills_export.skills_for(settings, args.account)
+            if args.json:
+                print(json.dumps([{k: s[k] for k in ("name", "slug", "title", "description", "whose", "lines")} for s in rows], indent=2))
+            else:
+                said = {"yours": "the account's own", "layer": "this layer's", "demo": "the demo company's"}
+                for s in rows:
+                    print(f"{s['name']:<28} {said[s['whose']]:<20} {s['lines']:>4} lines  {s['title']}")
+            return 0
+        written = skills_export.export(args.folder, settings, args.account, args.only.split(",") if args.only else None)
+        wrong = skills_export.problems(args.folder)
+        print(f"{len(written)} skill(s) written to {args.folder} in the Agent Skills format" + (f", as {args.account} reads them" if args.account else ""))
+        for line in wrong:
+            print(f"  NOT VALID {line}", file=sys.stderr)
+        return 1 if wrong else 0
+    except (ShopError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
 def cmd_governance(args: argparse.Namespace) -> int:
     """caf governance ...: the report an auditor asks for, and whether a file is one this layer produced."""
     from pathlib import Path
@@ -939,6 +969,13 @@ def main(argv: list[str] | None = None) -> int:
     r = fs.add_parser("clone", help="copy a flow (built-in ones too) into an editable draft"); r.add_argument("flow_id"); r.add_argument("new_id"); r.add_argument("--name")
     r = fs.add_parser("delete"); r.add_argument("flow_id")
     r = fs.add_parser("test", help="run the flow once with sample inputs"); r.add_argument("flow_id"); r.add_argument("--customer", help="on this customer's model")
+    p = sub.add_parser("skills", help="this layer's skills (its rules and facts), listed or written out in the Agent Skills format")
+    ks = p.add_subparsers(dest="skills_cmd", required=True)
+    q = ks.add_parser("list", help="every skill, and whose version an account's agents read"); q.add_argument("--account"); q.add_argument("--json", action="store_true")
+    q.set_defaults(fn=cmd_skills)
+    q = ks.add_parser("export", help="one folder per skill (SKILL.md and its data), for any agent that reads Agent Skills"); q.add_argument("folder")
+    q.add_argument("--account", help="with this account's own versions laid over"); q.add_argument("--only", help="comma-separated skill names")
+    q.set_defaults(fn=cmd_skills)
     p = sub.add_parser("governance", help="the report an auditor asks for, and whether a file is one this layer produced")
     gs = p.add_subparsers(dest="gov_cmd", required=True)
     q = gs.add_parser("report", help="the agents as an inventory, how this installation is set, and what happened in a period")

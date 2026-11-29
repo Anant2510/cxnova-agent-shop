@@ -58,6 +58,7 @@
     health: "<path d='M3 12h4l2-5 4 10 2-5h6'/>",
     customers: "<circle cx='9' cy='8' r='3.5'/><path d='M2 20a7 7 0 0 1 14 0M16 4a3.5 3.5 0 0 1 0 7M22 20a7 7 0 0 0-5-6.7'/>",
     account: "<circle cx='12' cy='8' r='4'/><path d='M4 21a8 8 0 0 1 16 0'/>",
+    workspace: "<rect x='3' y='7' width='18' height='13' rx='2'/><path d='M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18'/>",
     ext: "<path d='M14 4h6v6M20 4l-9 9M19 14v6H5V6h6'/>",
     search: "<circle cx='11' cy='11' r='7'/><path d='M20 20l-4-4'/>",
     arrow: "<path d='M5 12h14M13 6l6 6-6 6'/>",
@@ -153,7 +154,8 @@
     const s = clear($("#spine"));
     const live = D.runs.filter((r) => r.status === "running" || r.status === "queued").length;
     const held = D.approvals.length;
-    const items = NAV.concat(D.operator ? [["customers", "Customers", "customers"]] : D.me ? [["account", "My account", "account"]] : []);
+    const items = NAV.concat(D.operator ? [["workspace", "Workspace", "workspace"], ["customers", "Customers", "customers"]]
+      : D.me ? [["workspace", "Workspace", "workspace"], ["account", "My account", "account"]] : []);
     put(s, items.map(([id, text, ic]) => h("a", { href: "#/" + id, "aria-current": S.name === id ? "page" : null }, icon(ic), h("span", { class: "lbl" }, text),
       id === "runs" && live ? h("span", { class: "badge live", title: live + " running" }, live) : id === "approvals" && held ? h("span", { class: "badge", title: held + " waiting for a decision" }, held) : null)),
       h("span", { class: "gap" }), h("div", { class: "sub" }, "Also"),
@@ -1359,6 +1361,48 @@
           h("td", { class: "small" }, MAY[s.access] || s.access)); }))));
   }
 
+  VIEWS.workspace = function (c) {
+    put(c, h("div", { class: "empty small" }, "Loading the workspace…"));
+    const WHOSE = { yours: ["good", "yours"], layer: ["", "this layer's"], demo: ["warn", "the demo company's"] };
+    const draw = (w) => {
+      const mine = w.owner !== "_operator";
+      const area = h("textarea", { id: "ws-text", rows: 20, spellcheck: "false", "aria-label": "The workspace, as YAML", style: "width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.45" });
+      area.value = w.yaml || "";
+      const said = h("div", { id: "ws-said" });
+      const save = async (e) => { const b = e.currentTarget; b.disabled = true;
+        try { const next = await api("/shop/workspace", { method: "PUT", body: { text: area.value } }); draw(next); toast("Saved. The next run reads it."); }
+        catch (err) { b.disabled = false; put(clear(said), h("div", { class: "notice bad", role: "alert" }, err.message)); } };
+      const wipe = async (e) => { const b = e.currentTarget;
+        if (b.dataset.sure !== "yes") { b.dataset.sure = "yes"; b.textContent = "Remove it: click again"; return; }
+        try { draw(await api("/shop/workspace", { method: "DELETE" })); toast("Removed. Agents know nothing of the estate until one is saved."); }
+        catch (err) { put(clear(said), h("div", { class: "notice bad", role: "alert" }, err.message)); } };
+      const zip = async () => { try { const headers = {}; const t = tok(); if (t) headers.Authorization = "Bearer " + t;
+          const res = await fetch(BASE + "/shop/skills/export.zip", { headers }); if (!res.ok) throw new Error("HTTP " + res.status);
+          saveBlob(await res.blob(), "skills-" + (mine ? w.owner : "layer") + ".zip"); } catch (err) { toast("Download failed: " + err.message, 5000); } };
+      const own = w.skills.filter((s) => s.whose === "yours").length, demo = w.skills.filter((s) => s.whose === "demo");
+      clear(c);
+      put(c, h("h1", { class: "page" }, "Workspace"),
+        h("p", { class: "page-lead" }, (mine ? "Your organisation's estate, said once: its sites, platforms and standards, and your own versions of this layer's skills. " : "The operator's own workspace, read by runs that are no account's. ")
+          + "The agents are generic; this is where they learn whose work they are doing. A fact that is not here is unknown to them, and they say so."),
+        h("div", { class: "stack-lg" },
+          h("section", { class: "panel stack" },
+            h("div", { class: "row" }, h("h2", null, w.saved ? "What is saved" : "Nothing is saved yet"),
+              h("span", { class: "right row" }, h("button", { class: "btn sm", type: "button", onclick: () => { area.value = w.template; area.focus(); put(clear(said), h("div", { class: "notice small" }, "This is the template. Replace each line with your own, delete what does not apply, then save.")); } }, "Start from the template"))),
+            h("p", { class: "small muted" }, "YAML or JSON. Saving replaces what was saved before; the next run reads it. Under ", h("code", null, "skills"), ", state only what differs from this layer's own skill of that name."),
+            area, said,
+            h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", id: "ws-save", onclick: save }, "Save workspace"),
+              w.saved ? h("button", { class: "btn", type: "button", id: "ws-clear", onclick: wipe }, "Remove") : null)),
+          h("section", { class: "panel stack" },
+            h("div", { class: "row" }, h("h2", null, "Skills"), h("span", { class: "muted small" }, w.skills.length + " in this layer" + (mine ? ", " + own + " with your own version" : "")),
+              h("button", { class: "btn sm right", type: "button", id: "ws-zip", onclick: zip, title: "One folder per skill (SKILL.md and its data), for any agent that reads the Agent Skills format" }, "Download as Agent Skills")),
+            h("p", { class: "small muted" }, "The rules and facts the agents work by. " + (mine ? "Where you have your own version, your agents read yours." : "Each account's agents read the account's own version where it has one.")),
+            demo.length ? h("div", { class: "notice warn small" }, demo.map((s) => s.title).join(", ") + (demo.length === 1 ? " still describes" : " still describe") + " the demo company that ships with this layer. Until you save your own, results that use them say so.") : null,
+            h("div", { class: "tw" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "Skill"), h("th", null, "What it is, and when it is used"), h("th", null, "Whose"), h("th", { class: "num" }, "Lines"))),
+              h("tbody", null, w.skills.map((s) => h("tr", null, h("td", null, h("div", { class: "strong small" }, s.title), h("code", { class: "xs" }, s.name)), h("td", { class: "small" }, s.description),
+                h("td", null, h("span", { class: "chip " + WHOSE[s.whose][0] }, WHOSE[s.whose][1])), h("td", { class: "num small" }, s.lines)))))))));
+    };
+    api("/shop/workspace").then(draw).catch((e) => put(clear(c), h("div", { class: "notice bad" }, "The workspace could not be read: " + e.message)));
+  };
   VIEWS.account = function (c) {
     if (!D.me) { put(c, h("div", { class: "empty" }, "Sign in to a customer account, or with its key, to see it.")); return; }
     const me = D.me, u = me.usage || { totals: {} };
@@ -1474,7 +1518,7 @@
     const qq = q.trim().toLowerCase(), out = [];
     const sect = (name) => out.push({ group: name });
     if (qq.length > 2 && qq.split(/\s+/).length > 2) { sect("Launch"); out.push({ icon: "launch", t: "Run: “" + q.trim() + "”", m: "the orchestrator plans it", go: () => { L.goal = q.trim(); L.mode = "auto"; L.plan = null; remember(); navigate("#/launch"); } }); }
-    const views = NAV.concat(D.operator ? [["customers", "Customers", "customers"]] : D.me ? [["account", "My account", "account"]] : []).filter(([id, t]) => !qq || t.toLowerCase().includes(qq));
+    const views = NAV.concat(D.operator ? [["workspace", "Workspace", "workspace"], ["customers", "Customers", "customers"]] : D.me ? [["workspace", "Workspace", "workspace"], ["account", "My account", "account"]] : []).filter(([id, t]) => !qq || t.toLowerCase().includes(qq));
     if (views.length) { sect("Go to"); views.forEach(([id, t, ic]) => out.push({ icon: ic, t, go: () => navigate("#/" + id) })); }
     const agents = D.agents.filter((a) => !qq || (a.name + " " + a.id + " " + a.summary).toLowerCase().includes(qq)).slice(0, qq ? 8 : 4);
     if (agents.length) { sect("Agents"); agents.forEach((a) => out.push({ icon: "agents", t: a.name, m: a.category_label + (packTag(a) ? ", " + a.pack_name : ""), go: () => navigate("#/agents/" + encodeURIComponent(a.id)) })); }

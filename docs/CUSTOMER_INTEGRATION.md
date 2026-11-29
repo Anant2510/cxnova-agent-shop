@@ -153,15 +153,24 @@ The agents are generic. Their instructions speak of "the CMS", "the design syste
 product and no company. What those are for you is your workspace: your sites, the product that plays each role, your
 standards and thresholds, saved once and given to every agent you call.
 
+In the portal it is the **Workspace** screen: the box holds what is saved (YAML or JSON, up to 64 KB), **Start from the
+template** fills it with the roles and a line on what each one is, and saving replaces what was saved before. Your key
+saves it, and so does an owner of your account, signed in; your other people read it. Something that is not a
+workspace is refused in words and what was saved stays. The same from your own software:
+
 ```bash
-caf shop workspace <your-id> --template > estate.yaml   # the roles, with a line on what each one is
-caf shop workspace <your-id> --set estate.yaml          # save it (YAML or JSON, up to 64 KB)
-caf shop workspace <your-id>                            # show what is saved
+curl -H "Authorization: Bearer $KEY" <host>/shop/workspace                       # what is saved, the template, and the skills
+curl -X PUT -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+     -d '{"text": "organisation: Acme Air\nplatforms: {cms: Contentful}"}' <host>/shop/workspace
+curl -X DELETE -H "Authorization: Bearer $KEY" <host>/shop/workspace              # remove it
 ```
+
+The operator can do it for you (`caf shop workspace <your-id> --template`, `--set estate.yaml`, `--clear`, or
+`/shop/admin/api/customers/<your-id>/workspace`). Every save and removal is in the audit log against who made it.
 
 It reaches the agents of your runs only; no other customer's agent is shown it. For a single call, pass facts in the
 `context` input instead. What the agents are not told about your estate they treat as unknown and say so in a check,
-rather than assuming it. Today the operator saves it for you; saving it from the portal is not built yet.
+rather than assuming it.
 
 ### Your company profile and your own rules
 
@@ -193,6 +202,19 @@ skills:
 - A skill that is not this layer's, or not its shape, is refused when the workspace is saved, with the reason.
 - Until you save your own brand voice or press record, a run of yours uses the demo company's and says so: a warning on
   the result and `demo_profile` in its provenance. It is never passed off as yours.
+
+The Workspace screen lists every skill with what it is, when it is used, and whose version your agents read: yours,
+this layer's, or still the demo company's.
+
+### The same rules for your other agents
+
+**Download as Agent Skills** on that screen (`GET <host>/shop/skills/export.zip`; for the operator,
+`caf skills export <folder> --account <your-id>`) writes the skills out in the open Agent Skills format
+([agentskills.io](https://agentskills.io)): one folder per skill with a `SKILL.md` (a name, a description of what it
+is and when to use it, and how to apply it) and the skill's data under `assets/`, your own versions laid over the
+layer's. An assistant that reads that format, outside this layer, can then write by the same brand voice and check
+by the same rules. A company skill you have not made your own is exported as what it is: its description starts with
+`DEMO DATA, not yours`. `?only=brand_voice,utm_taxonomy` exports some of them.
 
 ## Your people
 
