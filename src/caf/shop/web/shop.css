@@ -164,6 +164,12 @@ tr:hover td { background: color-mix(in srgb, var(--wash) 70%, transparent); }
 .notice { padding: 10px 12px; border-radius: var(--r-ctl); background: var(--info-soft); color: var(--ink); border: 1px solid color-mix(in srgb, var(--info) 14%, transparent); font-size: 13px; }
 .notice.warn { background: var(--kin-soft); border-color: color-mix(in srgb, var(--kin) 22%, transparent); } .notice.bad { background: var(--shu-soft); border-color: color-mix(in srgb, var(--shu) 22%, transparent); } .notice.good { background: var(--matsu-soft); border-color: color-mix(in srgb, var(--matsu) 22%, transparent); }
 .gate { max-width: 460px; margin: 60px auto; }
+[hidden] { display: none !important; }   /* a class that sets display (a button, a grid) must not show what is hidden */
+/* signing in through the identity provider: the button, then the key form as the other way in */
+.sso { display: grid; gap: 12px; } .sso .btn { justify-content: center; }
+.sso .or { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px; } .sso .or::before, .sso .or::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.people td select { width: auto; min-width: 104px; padding: 4px 8px; } .people form.row { align-items: flex-end; } .people form.row label.f { min-width: 130px; } .people td { vertical-align: middle; }
+.audit .what { font-weight: 500; } .audit label.f { grid-auto-flow: column; align-items: center; gap: 8px; } .audit label.f select { width: auto; }
 .stat { display: grid; gap: 2px; } .stat .v { font-size: 22px; font-weight: 600; } .stat .l { font-size: 12px; color: var(--ink-3); }
 .stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .checkgrid { display: grid; gap: 6px 14px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }

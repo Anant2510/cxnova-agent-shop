@@ -101,16 +101,18 @@
   }
 
   // ------------------------------------------------------------------------------------------------ data
-  const D = { agents: [], byId: {}, packs: [], flows: [], runs: [], approvals: [], stats: null, host: null, me: null, operator: false, live: {}, ready: false };
+  const D = { agents: [], byId: {}, packs: [], flows: [], runs: [], approvals: [], stats: null, host: null, me: null, who: null, operator: false, live: {}, ready: false };
   let liveTimer = null;
   async function loadCatalog() {
     const [agents, packs, flows] = await Promise.all([api("/agents"), api("/packs").catch(() => []), api("/flows").catch(() => [])]);
     D.agents = agents; D.byId = {}; agents.forEach((a) => { D.byId[a.id] = a; }); D.packs = packs; D.flows = flows;
     api("/console/host").then((x) => { D.host = x; renderTop(); }).catch(() => {});
-    const key = tok();
-    if (key.startsWith("cxn_")) { D.me = await api("/shop/me").catch(() => null); D.operator = false; }
+    D.who = await api("/auth/me").catch(() => null);   // a person (with a role), a customer's key, the operator's token, or a local caller
+    if (D.who ? !!D.who.customer : tok().startsWith("cxn_")) { D.me = await api("/shop/me").catch(() => null); D.operator = false; }
     else { D.operator = await api("/shop/admin/api/overview").then(() => true).catch(() => false); }
   }
+  const person = () => (D.who && D.who.user) || null;
+  const can = (what) => !D.who || !D.who.can || D.who.can.includes(what);
   async function refreshLive() {
     try {
       const [runs, approvals, stats] = await Promise.all([api("/runs?limit=300"), api("/approvals"), api("/runs/stats?days=14")]);
@@ -143,7 +145,9 @@
       h("div", { class: "who" },
         host ? h("span", { class: "chip prov " + (host.live ? "good" : ""), title: host.live ? "Model calls go to " + host.label : "No model configured: agents answer with placeholders" }, h("span", { class: "lamp " + (host.live ? "good" : "off") }), host.live ? host.label : "Offline model") : null,
         h("button", { class: "btn sm ghost", type: "button", title: "Switch between the porcelain and midnight themes", "aria-label": "Switch theme", onclick: () => { setTheme(theme() === "dark" ? "light" : "dark"); renderTop(); } }, themeIcon()),
-        h("span", { class: "chip" }, h("span", { class: "name" }, D.me ? D.me.customer.name : D.operator ? "Operator" : "Local"), tok() ? h("button", { class: "btn sm ghost", type: "button", style: "padding:0 4px", title: "Sign out", onclick: signOut }, "×") : null)));
+        h("span", { class: "chip", title: person() ? person().email + ", " + person().role + (D.me ? " of " + D.me.customer.name : " (operator)") : null },
+          h("span", { class: "name" }, person() ? (person().name || person().email) + (D.me ? ", " + D.me.customer.name : "") : D.me ? D.me.customer.name : D.operator ? "Operator" : "Local"),
+          tok() ? h("button", { class: "btn sm ghost", type: "button", style: "padding:0 4px", title: "Sign out", "aria-label": "Sign out", onclick: signOut }, "×") : null)));
   }
   function renderSpine() {
     const s = clear($("#spine"));
@@ -178,18 +182,20 @@
       held.length ? h("a", { class: "item", href: "#/approvals", style: "color:var(--kin)" }, h("span", { class: "lamp warn" }), held.length + (held.length === 1 ? " action waits for a decision" : " actions wait for a decision")) : h("span", { class: "item quiet" }, "Nothing waits for approval"),
       today ? [h("span", { class: "sep" }), h("a", { class: "item quiet", href: "#/runs" }, today.runs + (today.runs === 1 ? " run today" : " runs today") + (today.failed ? ", " + today.failed + " failed" : ""))] : null);
   }
-  function signOut() { try { localStorage.removeItem(ADMIN_KEY); } catch (e) {} Shop.setToken(""); location.reload(); }
+  async function signOut() { await Shop.signOut(tok()); try { localStorage.removeItem(ADMIN_KEY); } catch (e) {} Shop.setToken(""); location.reload(); }
   function gate(message) {
     clearInterval(liveTimer);
     $("#app").classList.add("signed-out");   // the frame has nothing to show yet: the page is the sign-in card
     const c = clear($("#content"));
     const product = document.body.dataset.product || "CX Nova Agent Orchestration Layer", company = document.body.dataset.company || "Coforge";
     const refused = tok() && message ? message : "";   // a key was sent and turned away: say why. No key yet is not an error
+    const problem = Shop.signinError();                 // or a sign-in through the identity provider did not go through
     put(c, h("section", { class: "signin" },
       h("div", { class: "signin-brand" }, h("span", { class: "mark", html: MARK }), h("div", null, h("div", { class: "nm" }, product), h("div", { class: "by" }, "by " + company))),
       h("h1", null, "Sign in"),
-      h("p", { class: "lead" }, "Use your customer key to see your agents, flows and runs, or the operator token to see everything. It is kept in this browser only."),
-      refused ? h("div", { class: "notice bad" }, "That key was not accepted. " + refused) : null,
+      h("p", { class: "lead" }, "Sign in, or use your customer key to see your agents, flows and runs, or the operator token to see everything. A key is kept in this browser only."),
+      problem ? h("div", { class: "notice bad" }, "The sign-in did not go through. " + problem) : refused ? h("div", { class: "notice bad" }, tok().startsWith("cxs_") ? refused : "That key was not accepted. " + refused) : null,
+      Shop.signInWith("/portal", "or use a key"),
       h("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); const v = $("#key").value.trim(); if (!v) return; if (v.startsWith("cxn_")) Shop.setToken(v); else { try { localStorage.setItem(ADMIN_KEY, v); } catch (err) {} } location.reload(); } },
         h("label", { class: "f" }, "Key or token", h("input", { type: "password", id: "key", autocomplete: "off", required: true, placeholder: "cxn_…" })),
         h("button", { class: "btn primary", type: "submit" }, "Open the portal")),
@@ -904,7 +910,8 @@
     return h("div", { class: "tw" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "Action"), h("th", null, "What it does"), h("th", null, "Status"), h("th", null, ""))),
       h("tbody", null, acts.map((a) => h("tr", null, h("td", null, h("code", null, a.kind), a.mandatory ? h("div", { class: "xs", style: "color:var(--shu)" }, "always needs a person") : null),
         h("td", { class: "small" }, a.summary, a.result && Object.keys(a.result).length ? h("div", { class: "jt", style: "margin-top:4px" }, jt(a.result, "result", false)) : null),
-        h("td", null, h("span", { class: "chip " + (a.status === "done" ? "good" : a.status === "pending" ? "warn" : a.status === "failed" ? "bad" : "") }, a.status)),
+        h("td", null, h("span", { class: "chip " + (a.status === "done" ? "good" : a.status === "pending" ? "warn" : a.status === "failed" ? "bad" : "") }, a.status),
+          a.decided_by ? h("div", { class: "xs muted", style: "margin-top:3px" }, "by " + Shop.actorName(a.decided_by) + (a.decided_at ? ", " + ago(a.decided_at) : "")) : null),
         h("td", null, a.status === "pending" && open ? h("div", { class: "row" }, h("button", { class: "btn sm primary", type: "button", onclick: () => decide(v.run_id, { [s.id + "/" + a.id]: "approve" }, afterDecision) }, "Approve"),
           h("button", { class: "btn sm", type: "button", onclick: () => decide(v.run_id, { [s.id + "/" + a.id]: "reject" }, afterDecision) }, "Reject")) : null))))));
   }
@@ -1344,7 +1351,7 @@
   }
 
   VIEWS.account = function (c) {
-    if (!D.me) { put(c, h("div", { class: "empty" }, "Sign in with a customer key to see an account.")); return; }
+    if (!D.me) { put(c, h("div", { class: "empty" }, "Sign in to a customer account, or with its key, to see it.")); return; }
     const me = D.me, u = me.usage || { totals: {} };
     put(c, h("h1", { class: "page" }, me.customer.name), h("p", { class: "page-lead" }, "Run mode " + me.customer.run_mode_number + ", " + me.customer.run_mode.replace(/_/g, " ") + ". Customer since " + when(me.customer.created_at) + "."),
       h("div", { class: "figures", style: "margin-bottom:18px" }, h("div", { class: "figure" }, h("div", { class: "v" }, me.entitled_agents.length), h("div", { class: "l" }, "agents rented")), h("div", { class: "figure" }, h("div", { class: "v" }, me.entitled_flows.length), h("div", { class: "l" }, "flows rented")), h("div", { class: "figure" }, h("div", { class: "v" }, num(u.totals.runs)), h("div", { class: "l" }, "agent runs in " + u.month)), h("div", { class: "figure" }, h("div", { class: "v" }, num((u.totals.input_tokens || 0) + (u.totals.output_tokens || 0))), h("div", { class: "l" }, "tokens")), h("div", { class: "figure" }, h("div", { class: "v" }, money(u.totals.cost_usd || 0)), h("div", { class: "l" }, "model spend in " + u.month))),
@@ -1352,9 +1359,14 @@
         h("div", { class: "stack-lg" },
           h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Your agents"), me.entitled_agents.length ? h("div", { class: "row", style: "gap:6px" }, me.entitled_agents.map((a) => h("a", { class: "chip", href: "#/agents/" + a }, agent(a).name))) : h("p", { class: "muted small" }, "No agents yet.")),
           h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Your flows"), me.flows.length ? me.flows.map((f) => h("a", { class: "flowrow", href: "#/flows/" + encodeURIComponent(f.id) }, h("div", null, h("div", { class: "nm" }, f.name), stagesOf(f.stages || [])), h("div", { class: "small muted" }, f.agents.length + " agents"))) : h("p", { class: "muted small" }, "No flows yet.")),
+          person() && can("manage") ? h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "People"), h("p", { class: "small muted", style: "margin-bottom:8px" }, "Who signs in to this account and what each may do. A decision on a held action is recorded against the person who took it."),
+            h("div", { class: "tw" }, Shop.people({ api, path: "/shop/me/users", role: "member" }))) : null,
+          person() && can("manage") ? h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Activity"), h("p", { class: "small muted", style: "margin-bottom:8px" }, "What was changed on this account and decided on its runs, and by whom."),
+            h("div", { class: "tw" }, Shop.auditLog({ api, path: "/shop/me/audit" }))) : null,
           (me.systems || []).length ? h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Your systems"), h("p", { class: "small muted", style: "margin-bottom:8px" }, "What your agents reach when they run. A system marked Yours is your own, connected for your account alone, and no other customer's runs reach it. Demo data means nothing of yours is connected for that kind yet, and a result that used it says so. Your operator connects a system for you."), systemsPanel(me.systems)) : null),
         h("div", { class: "stack-lg" },
-          h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Connect your tools"), h("p", { class: "small muted" }, "Four ways to use what you rent. The samples carry your key and your first rented flow; copy them as they are."), connectPanel(me.connection, { key: Shop.token() || undefined, door: demoDoor(me.customer.id) || "mcp" }), h("p", { class: "small", style: "margin-top:10px" }, h("a", { href: BASE + "/shop/account", target: "_blank", rel: "noopener" }, "Keys and the signed policy"))),
+          h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Connect your tools"), h("p", { class: "small muted" }, person() ? "Four ways to use what you rent. Your software uses one of your account's keys where the samples say <your key>, never your own sign-in." : "Four ways to use what you rent. The samples carry your key and your first rented flow; copy them as they are."),
+            connectPanel(me.connection, { key: Shop.token().startsWith("cxn_") ? Shop.token() : undefined, door: demoDoor(me.customer.id) || "mcp" }), h("p", { class: "small", style: "margin-top:10px" }, h("a", { href: BASE + "/shop/account", target: "_blank", rel: "noopener" }, "Keys and the signed policy"))),
           h("section", null, h("h2", { style: "font-size:16px;margin-bottom:8px" }, "Your policy"), h("div", { class: "jt" }, jt(me.policy || {}, undefined, 1))))));
   };
 
@@ -1493,6 +1505,7 @@
 
   // ------------------------------------------------------------------------------------------------ boot
   async function start() {
+    if (Shop.signinError(true)) return gate();
     try { await loadCatalog(); }
     catch (e) { if (e.status === 401 || e.status === 403 || !tok()) return gate(e.status ? e.message : "Could not reach the API: " + e.message); return gate(e.message); }
     D.ready = true;

@@ -46,6 +46,7 @@ from ..orchestrator import Orchestrator, RunStateError, follow_hint, load_playbo
 from .. import workshop
 from ..shop import ShopError, get_shop
 from ..shop import api as shop_api
+from ..shop import auth_api
 from ..shop import context as shop_context
 from . import a2a, console_host
 
@@ -107,6 +108,7 @@ class ContinueRequest(BaseModel):
 
 
 PUBLIC_PATHS = {"/", "/console", "/portal", "/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/.well-known/agent-card.json",
+                "/.well-known/jwks.json", "/auth/config", "/auth/login", "/auth/callback",   # the card's verification keys; the way in through single sign-on
                 "/shop", "/shop/account", "/shop/admin", "/admin", "/shop/designer", "/shop/runs", "/shop/catalog", "/shop/requests", "/favicon.svg", "/favicon.ico",
                 "/docuinsights", "/docuinsights/"}   # the DocuInsights workbench page (its API is not public)
 PUBLIC_PREFIXES = ("/shop/static/", "/shop/catalog/", "/shop/agents/", "/shop/flows/", "/docuinsights/static/")
@@ -160,17 +162,43 @@ class ApiAuth:
         return (path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
                 or (path.startswith("/r/") and not path.rstrip("/").endswith("/stats")))
 
-    async def _run(self, scope: dict[str, Any], receive: Any, send: Any, role: str, customer: dict[str, Any] | None) -> None:
+    async def _run(self, scope: dict[str, Any], receive: Any, send: Any, role: str, customer: dict[str, Any] | None, *,
+                   user: dict[str, Any] | None = None, actor: str = "") -> None:
+        """Serve the request as this caller. `user`: the person signed in, when it is a person; `actor`: the caller as the
+        audit log and the approvals ledger name it."""
         scope.setdefault("state", {})
         scope["state"]["role"] = role
         scope["state"]["customer"] = customer
+        scope["state"]["user"] = user
+        client = (scope.get("client") or ("", 0))[0] or ""
         tok_c = shop_context.current_customer.set(customer)
         tok_r = shop_context.current_role.set(role)
+        tok_u = shop_context.current_user.set(user)
+        tok_a = shop_context.current_actor.set({"actor": actor or role, "ip": client})
         try:
             await self.app(scope, receive, send)
         finally:
             shop_context.current_customer.reset(tok_c)
             shop_context.current_role.reset(tok_r)
+            shop_context.current_user.reset(tok_u)
+            shop_context.current_actor.reset(tok_a)
+
+    @staticmethod
+    def _refusal(user: dict[str, Any], method: str, path: str) -> str | None:
+        """Why this person's role does not allow the request, or None when it does. Reading is everyone's; anything
+        else needs a role that runs (a customer's person) or operates (the operator's staff). Two finer rules are kept
+        where they apply: deciding a held action, on every surface (ShopService.require_approver), and an account's
+        people and activity log, which are its owners' (caf.shop.auth_api)."""
+        from ..shop.identity import role_can
+
+        role, safe = user["role"], method in ("GET", "HEAD", "OPTIONS")
+        if path == "/auth/logout" or path == "/auth/me":
+            return None
+        if not user.get("customer_id"):   # the operator's staff
+            return None if safe or role_can(role, "operate") else "Your role sees everything and changes nothing. An operator admin can change it."
+        if safe or role_can(role, "run"):
+            return None
+        return f"Your role ({role}) sees your account's runs and results and starts nothing. An owner of your account can change it."
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -187,11 +215,34 @@ class ApiAuth:
         local = client in LOOPBACK or client.startswith("127.") or client.startswith("::ffff:127.")
         if supplied:
             if token and hmac.compare_digest(supplied.encode(), token.encode()):
-                await self._run(scope, receive, send, "admin", None)
+                await self._run(scope, receive, send, "admin", None, actor="operator-token")
                 return
+            people = getattr(self.shop, "identity", None)
+            if people is not None and people.looks_like_session(supplied):   # a person, signed in through the identity provider
+                user = people.session_user(supplied)
+                if user is None and not self._public(path):
+                    await self._deny(send, 401, "Your session has ended. Sign in again.")
+                    return
+                if user is not None:
+                    account = None
+                    if user["customer_id"]:
+                        try:
+                            account = self.shop.store.get_customer(user["customer_id"])
+                        except ShopError:
+                            account = None
+                        if account is None or account.get("status") != "active":
+                            await self._deny(send, 403, "Your organisation's account is not active.")
+                            return
+                    refusal = self._refusal(user, scope.get("method", "GET"), path)
+                    if refusal:
+                        await self._deny(send, 403, refusal)
+                        return
+                    await self._run(scope, receive, send, "customer" if account else "admin", account, user=user, actor=f"user:{user['email']}")
+                    return
             customer = self.shop.customer_for_token(supplied) if self.shop is not None else None
             if customer is not None:
-                await self._run(scope, receive, send, "customer", customer)
+                key = "_".join(supplied.split("_", 2)[:2])   # the key's public prefix: which key acted, never the key
+                await self._run(scope, receive, send, "customer", customer, actor=f"key:{key} ({customer['id']})")
                 return
             if not self._public(path):
                 await self._deny(send, 401, "Invalid token: send the operator token (CAF_API_TOKEN) or your customer key as "
@@ -277,11 +328,16 @@ def create_app() -> FastAPI:
         return follow_hint(view, "api")
 
     def actor(request: Request) -> str:
+        """Who is acting, as the approvals ledger and the audit log name them: a person by e-mail, a key by its prefix."""
+        named = shop_context.actor()
+        if named and named not in ("customer", "admin"):
+            return named
         cust = getattr(request.state, "customer", None)
         return f"customer:{cust['id']}" if cust else str(getattr(request.state, "role", "") or "operator")
 
     console_host.register(app, settings)
     shop_api.register(app, settings, shop, orchestrator=orch)
+    auth_api.register(app, settings, shop)   # sign-in, the people of an account, the audit log
     app.state.docuinsights_error = None
     try:   # the DocuInsights workbench (the pack's own screens) at /docuinsights; the layer serves without it if it cannot mount
         from ..accelerators import docuinsights as docuinsights_pack
@@ -327,11 +383,16 @@ def create_app() -> FastAPI:
         info = summary()
         info["status"] = "ok" if not info["missing"] else "degraded"
         info["docuinsights"] = "mounted" if app.state.docuinsights_error is None else "not mounted (the reason is in the service log)"
+        info["identity"] = shop.identity.status()   # is single sign-on set up, is the agent card signed
         return info
 
     @app.get("/health/agents")
-    def health_agents(offline: bool = Query(True, description="Probe with the offline model (no model cost)"),
+    def health_agents(request: Request, offline: bool = Query(True, description="Probe with the offline model (no model cost)"),
                       refresh: bool = False, packs: bool = Query(False, description="Probe the pack agents too")) -> dict[str, Any]:
+        """Every agent run once on its own sample. With `offline=false` the probe calls this server's model for each
+        agent, so that one is the operator's to start: not a customer's key or person, not a viewer."""
+        if not offline:
+            shop_api.require_admin(request, change=True)
         cache = app.state.health_cache
         mode = ("offline" if offline else "live") + ("+packs" if packs else "")
         if cache is None or refresh or cache.get("mode") != mode:
@@ -387,6 +448,7 @@ def create_app() -> FastAPI:
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)) from exc
         _agents_changed()
+        shop.identity.record("agent.made", target=str(described.get("id") or ""), detail={"name": described.get("name")})
         return described
 
     @app.delete("/agents/made/{agent_id}")
@@ -396,6 +458,7 @@ def create_app() -> FastAPI:
         if not workshop.remove_made(agent_id):
             raise HTTPException(404, f"No made agent called '{agent_id}'")
         _agents_changed()
+        shop.identity.record("agent.removed", target=agent_id)
         return {"removed": agent_id}
 
     def _agents_changed() -> None:
@@ -582,12 +645,16 @@ def create_app() -> FastAPI:
         own_run(request, run_id)
         cust = customer(request)
         try:
+            shop.require_approver(cust, run_id)
             view = orch.resume(run_id, req.decisions, wait=run_wait_s(settings, req.wait_s), actor=actor(request),
                                on_settled=shop.meter(cust, surface="api"))
+        except ShopError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except RunStateError as exc:
             raise HTTPException(409, str(exc)) from exc
+        shop.note_decision(cust, run_id, req.decisions, surface="api")
         shop.record_view(cust, view, surface="api")
         return answer(view, response)
 
@@ -674,11 +741,21 @@ def create_app() -> FastAPI:
             wanted = a2a.V1   # a version this layer does not speak: the newest card it has
         common = {"version": wanted, "secured": bool(_api_token(settings)), "tenant": cust["id"] if cust else None}
         if agent_id:
-            return a2a.single_agent_card(agent_id, base_url(request), **common)
-        allowed = shop.entitled_agents(cust) if cust else None
-        flows = set(shop.entitled_flows(cust))
-        return a2a.orchestrator_card(base_url(request), allowed=allowed,
-                                     flows=[shop.flow_listing(f) for f in shop.flows() if f.id in flows], **common)
+            card = a2a.single_agent_card(agent_id, base_url(request), **common)
+        else:
+            allowed = shop.entitled_agents(cust) if cust else None
+            flows = set(shop.entitled_flows(cust))
+            card = a2a.orchestrator_card(base_url(request), allowed=allowed,
+                                         flows=[shop.flow_listing(f) for f in shop.flows() if f.id in flows], **common)
+        signer = shop.identity.signing_key() if wanted == a2a.V1 else None   # a 1.0 card is signed when this layer has a key
+        return a2a.signed(card, signer[0], signer[1], f"{base_url(request)}/.well-known/jwks.json") if signer else card
+
+    @app.get("/.well-known/jwks.json", include_in_schema=False)
+    def jwks() -> Response:
+        """The public key the agent card is signed with (a JSON Web Key Set), for clients that verify the card."""
+        signer = shop.identity.signing_key()
+        return Response(json.dumps({"keys": [signer[1]] if signer else []}), media_type="application/jwk-set+json",
+                        headers={"Cache-Control": "public, max-age=3600"})
 
     def card_response(request: Request, card: dict[str, Any]) -> Response:
         """A card with what a client needs to cache it: it varies with the version asked for and with who asks."""
@@ -722,10 +799,13 @@ def create_app() -> FastAPI:
             return shop.run_flow(cust, flow_id, inputs, orchestrator=orch, goal=goal, surface="a2a", wait=wait if wait_s is None else wait_s)
 
         def decide(run_id: str, decisions: dict[str, str], wait_s: float | None = None) -> dict[str, Any]:
-            """Held actions decided by a message to the task: the same ledger and metering as POST /runs/{id}/approvals."""
+            """Held actions decided by a message to the task: the same ledger, the same check of who may decide and the
+            same metering as POST /runs/{id}/approvals."""
+            shop.require_approver(cust, run_id)
             view = orch.resume(run_id, decisions, wait=wait if wait_s is None else wait_s, actor=f"a2a:{actor(request)}",
                                on_settled=shop.meter(cust, surface="a2a"))
             shop.record_view(cust, view, surface="a2a")
+            shop.note_decision(cust, run_id, decisions, surface="a2a")
             return view
 
         def list_runs(limit: int, agent: str | None) -> list[dict[str, Any]]:

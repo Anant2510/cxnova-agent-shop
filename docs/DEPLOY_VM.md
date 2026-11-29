@@ -66,6 +66,20 @@ CAF_PORT=8080
 `CAF_API_TOKEN` (already generated) is the operator token: it opens the admin console, the designer and the full
 API. Keep it with the other VM secrets; customers never get it.
 
+Optional: let people sign in as themselves through your identity provider (Microsoft Entra ID, Okta, Google ...), with
+roles, and keep the token for scripts. Register `https://cxnova2.centralindia.cloudapp.azure.com/agentshop/auth/callback`
+as the application's redirect URI, then add:
+
+```
+CAF_OIDC_ISSUER=https://login.microsoftonline.com/<tenant id>/v2.0
+CAF_OIDC_CLIENT_ID=<application (client) id>
+CAF_OIDC_CLIENT_SECRET=<client secret>
+CAF_OIDC_NAME=Coforge
+CAF_OIDC_ADMINS=you@coforge.com          # operator admins on their first sign-in
+```
+
+The steps, the roles and the audit log are in [IDENTITY.md](IDENTITY.md).
+
 ## 4. Prove every agent on Foundry
 
 ```powershell
@@ -135,6 +149,7 @@ From the VM (the CLI needs no token) or from the admin console:
 .venv\Scripts\caf shop check meridian-mutual                             # every subscribed agent on its model
 .venv\Scripts\caf shop usage meridian-mutual
 .venv\Scripts\caf shop systems meridian-mutual                           # what its agents reach: demo data until its own systems are connected
+.venv\Scripts\caf shop users meridian-mutual --add rina@meridian-mutual.example --as owner   # with single sign-on set up: its first owner
 ```
 
 A customer's own analytics, CMS, e-mail platform and the rest are connected per customer, on the admin console's
@@ -266,7 +281,9 @@ is stale), then `stalled` in `GET /runs/{id}`; `POST /runs/{id}/continue` picks 
 not run its finished steps again.
 
 The status the update ends with names the protocol versions the service answers, for example
-`protocols: A2A 1.0 + 0.3, MCP 2026-07-28 (SDK 2.3.0)` (`/health` carries the same under `protocols`). A2A's versions are
+`protocols: A2A 1.0 + 0.3, MCP 2026-07-28 (SDK 2.3.0)` (`/health` carries the same under `protocols`), and under it how
+people get in and whether the agent card is signed (`sign-in: customer keys and the operator token (single sign-on is
+not set up); agent card signed (ES256)`). A2A's versions are
 this layer's own. MCP's is the newest revision the installed MCP SDK speaks, and the update does not replace an SDK that
 is already installed. If the line shows a revision before 2026-07-28, upgrade the SDK and restart:
 
@@ -281,7 +298,7 @@ Stop-Service CXNovaAgentShop        # the service holds the files pip replaces
 | | |
 | --- | --- |
 | Settings and secrets | `.env` (never committed) |
-| Customers, keys, subscriptions, usage | `data\shop.db` (SQLite; back it up with the VM) |
+| Customers, keys, subscriptions, usage, people, sessions, the audit log | `data\shop.db` (SQLite; back it up with the VM) |
 | Run state: checkpoints, status, approval decisions | `data\orchestrator.db` (SQLite; runs survive a service restart, see below) |
 | Run artifacts and traces | `runs\<run-id>\` |
 | Service logs | `logs\service.log` |

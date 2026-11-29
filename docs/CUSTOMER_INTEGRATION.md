@@ -1,8 +1,9 @@
 # Using your agents: the four doors
 
 You rent agents and flows from the CX Nova Agent Orchestration Layer. Your key (`cxn_…`, issued once by the operator) is
-the only credential: whichever door you come through, it signs you in as your account, shows you what you rent and nothing
-else, and meters what you run. Nothing below needs a different key or a different account.
+your account's credential: whichever door you come through, it signs you in as your account, shows you what you rent and
+nothing else, and meters what you run. Nothing below needs a different key or a different account. Where the operator has
+set up single sign-on, the people on your side can also sign in to the portal as themselves ([Your people](#your-people)).
 
 | Door | For | When it is the right one |
 |---|---|---|
@@ -17,7 +18,8 @@ is the layer's address (for example `https://cxnova2.centralindia.cloudapp.azure
 
 ## Portal
 
-Open `<host>/portal` and sign in with the key. **Launch** runs a goal in plain language (the planner chooses among what you
+Open `<host>/portal` and sign in with the key or, where the operator has set up single sign-on, as yourself (see
+[Your people](#your-people)). **Launch** runs a goal in plain language (the planner chooses among what you
 rent), or a flow or an agent by name with its declared inputs; where a flow reads a data file (IntelliSight's Adobe Analytics
 export), **Data file** attaches it from your computer. **Runs** follows every run live, step by step, with its cost; **Approvals**
 decides actions a run holds (publishing, sending); **My account** shows what you rent, what you ran this month, your policy
@@ -184,6 +186,28 @@ skills:
 - A skill that is not this layer's, or not its shape, is refused when the workspace is saved, with the reason.
 - Until you save your own brand voice or press record, a run of yours uses the demo company's and says so: a warning on
   the result and `demo_profile` in its provenance. It is never passed off as yours.
+
+## Your people
+
+Your key is your account's credential for software. Where the operator has set up single sign-on, the people on your
+side sign in as themselves instead of sharing the key: at `<host>/portal`, with the **Sign in with ...** button, through
+the identity provider the operator uses. The operator adds your first owner; an owner adds everyone else under
+**My account → People**.
+
+| Role | Sees runs and results | Starts runs | Decides held actions | Manages your people |
+|---|---|---|---|---|
+| `owner` | yes | yes | yes | yes |
+| `approver` | yes | yes | yes | |
+| `member` | yes | yes | | |
+| `viewer` | yes | | | |
+
+Everyone sees the same account: what you rent, your runs, your policy. Who approved or rejected a held action is shown
+on the run and kept in **My account → Activity**, with every change made to your account (people, keys, subscription,
+policy, connected systems) and who made it, the operator included.
+
+Your assistant or orchestrator still decides held actions with the key, on a person's word in its own interface. If
+decisions should be yours alone, ask the operator to set `actions.approvers_only` in your policy with the people in
+`actions.approvers`: then only they, signed in at the portal, can decide, and the key cannot.
 
 ## Your systems
 

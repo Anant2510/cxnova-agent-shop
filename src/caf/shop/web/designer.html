@@ -174,8 +174,9 @@
     $("#flowbar").style.display = "none"; $(".work").style.display = "none";
     const box = h("main", { class: "wrap", id: "gate" }, h("section", { class: "panel gate stack" },
       h("h1", { style: "font-size:20px" }, "Orchestration designer"),
-      h("p", { class: "muted small" }, "Composing and publishing flows is the operator's job: enter this server's operator token (CAF_API_TOKEN). On the server itself, with no token configured, press Open."),
+      h("p", { class: "muted small" }, "Composing and publishing flows is the operator's job: sign in, or enter this server's operator token (CAF_API_TOKEN). On the server itself, with no token configured, press Open."),
       message ? h("div", { class: "notice warn" }, message) : null,
+      Shop.signInWith("/shop/designer", "or use the operator token"),
       h("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); setTok($("#tok").value.trim()); $("#gate").remove(); load(); } },
         h("label", { class: "f" }, "Operator token", h("input", { type: "password", id: "tok", autocomplete: "off" })),
         h("button", { class: "btn primary", type: "submit" }, "Open"))));
@@ -580,7 +581,10 @@
   window.addEventListener("beforeunload", (e) => { if (S.dirty && !S.readOnly) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("resize", () => drawWires());
 
-  if (!getTok() && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") gate(); else load();
+  const problem = Shop.signinError();
+  if (problem) gate("The sign-in did not go through. " + problem);
+  else if (!getTok() && Shop.signedInAs("customer")) gate("You are signed in to a customer account. Composing flows is for the operator's staff.");
+  else if (!getTok() && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") gate(); else load();
 })();
 </script>
 </body>

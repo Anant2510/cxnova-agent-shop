@@ -48,7 +48,9 @@ reach:
 
 actions:
   need_approval: [cms.publish, email.send, experiment.start]   # publish-type actions are always held; this documents which
-  approvers: [marketing-ops@meridian-mutual.example]
+  approvers: [marketing-ops@meridian-mutual.example]           # who is expected to decide
+  # approvers_only: true     # only the people named above, signed in, decide; the account's key cannot. Needs single
+  #                          # sign-on on the server and each of them added to the account first (docs/IDENTITY.md)
 
 limits:
   runs_per_day: 500

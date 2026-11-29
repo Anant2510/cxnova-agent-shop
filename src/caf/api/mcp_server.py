@@ -271,15 +271,21 @@ def build_mcp(orchestrator: Any = None) -> Any:
         cust = shop_context.customer()
         if cust is not None and not shop.owns_run(cust, args.run_id):
             raise ToolError(f"Unknown run '{args.run_id}'")
-        actor = f"customer:{cust['id']}" if cust else "operator"
+        actor = shop_context.actor()   # a person by e-mail, a key by its prefix
+        if not actor or actor in ("customer", "admin", "local"):
+            actor = f"customer:{cust['id']}" if cust else "operator"
         try:
+            shop.require_approver(cust, args.run_id)   # the same check of who may decide as on REST and A2A
             view = orch.resume(args.run_id, args.decisions, wait=run_wait_s(orch.settings), actor=f"mcp:{actor}",
                                on_settled=shop.meter(cust, surface="mcp"))
+        except ShopError as exc:
+            raise _tool_error(exc) from exc
         except KeyError as exc:
             raise ToolError(f"Unknown run '{args.run_id}'") from exc
         except RunStateError as exc:
             raise ToolError(str(exc)) from exc
         shop.record_view(cust, view, surface="mcp")
+        shop.note_decision(cust, args.run_id, args.decisions, surface="mcp")
         return follow_hint(view, "mcp")
 
     _add(server, approve, name="approve_actions", description="Approve or reject publish-type actions held by a run: while it is "

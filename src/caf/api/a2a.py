@@ -149,6 +149,39 @@ def orchestrator_card(base_url: str, allowed: set[str] | None = None, flows: lis
     return card
 
 
+_SIGNED: dict[str, tuple[str, str]] = {}   # canonical card (by hash and key id) -> its signature, so a card that has not changed is not signed anew
+
+
+def _without_empty(value: Any) -> Any:
+    """The card as its signature covers it: empty text, lists and objects left out, all the way down (the form the
+    protocol's SDKs rebuild before they verify)."""
+    if isinstance(value, dict):
+        kept = {k: c for k, v in value.items() if (c := _without_empty(v)) is not None}
+        return kept or None
+    if isinstance(value, list):
+        kept_list = [c for v in value if (c := _without_empty(v)) is not None]
+        return kept_list or None
+    return None if isinstance(value, str) and not value else value
+
+
+def signed(card: dict[str, Any], key: Any, jwk: dict[str, str], jwks_url: str) -> dict[str, Any]:
+    """The card with this layer's signature on it (A2A 1.0, section 8.4): a JSON Web Signature, ES256, over the card's
+    canonical JSON (RFC 8785) without its `signatures`. The protected header names the key (`kid`) and where the key
+    set is published (`jku`), so a client that trusts this host can check that the card is the one this layer wrote."""
+    import hashlib
+
+    from ..core import jose
+
+    payload = jose.canonical(_without_empty({k: v for k, v in card.items() if k != "signatures"}) or {}).encode("utf-8")
+    ident = hashlib.sha256(payload + jwk["kid"].encode() + jwks_url.encode()).hexdigest()
+    if ident not in _SIGNED:
+        if len(_SIGNED) > 512:
+            _SIGNED.clear()
+        _SIGNED[ident] = jose.sign_detached(key, {"alg": "ES256", "typ": "JOSE", "kid": jwk["kid"], "jku": jwks_url}, payload)
+    protected, signature = _SIGNED[ident]
+    return {**card, "signatures": [{"protected": protected, "signature": signature}]}
+
+
 def single_agent_card(agent_id: str, base_url: str, **kwargs: Any) -> dict[str, Any]:
     agent = get_agent(agent_id)
     card = orchestrator_card(base_url, endpoint=f"{base_url}/a2a/agents/{agent_id}", **kwargs)

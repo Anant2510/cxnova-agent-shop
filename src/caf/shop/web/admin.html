@@ -19,15 +19,15 @@
 <script src="{{BASE}}/shop/static/shop.js"></script>
 <script>
 (function () {
-  const { h, $, $$, clear, toast, num, when, money, topbar, footer, copy, BASE } = Shop;
+  const { h, $, $$, clear, toast, num, when, money, topbar, footer, copy, BASE, signInWith, signOut, signinError, signedInAs, people, auditLog } = Shop;
   $("#top").replaceWith(topbar("admin"));
   $("#foot").replaceWith(footer());
   const main = $("#main"), KEY = "cxnova.shop.admin";
   const getTok = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
   const setTok = (t) => { try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} };
   const api = (path, opts) => Shop.api(path, Object.assign({ token: getTok() }, opts || {}));
-  let catalog = null, customers = [], flows = [], selected = null, tab = "subscriptions", overview = null;
-  let section = (location.hash || "").startsWith("#flows") ? "flows" : "customers";
+  let catalog = null, customers = [], flows = [], selected = null, tab = "subscriptions", overview = null, who = null;
+  let section = (location.hash || "").startsWith("#flows") ? "flows" : (location.hash || "").startsWith("#operators") ? "operators" : (location.hash || "").startsWith("#audit") ? "audit" : "customers";
   let pendingModel = false;   // run mode 2 was asked for: the Policy tab is open until a policy naming the customer's model is saved
   const MODE2 = "coforge_cloud_customer_model", MODE1 = "coforge_cloud";
   // what each customer-model template needs filled in before it can answer
@@ -48,8 +48,9 @@
   function gate(message) {
     clear(main).append(h("section", { class: "panel gate stack" },
       h("h1", { style: "font-size:20px" }, "Shop admin"),
-      h("p", { class: "muted small" }, "The operator token of this server (CAF_API_TOKEN). On the server itself, with no token configured, press Open."),
+      h("p", { class: "muted small" }, "For the operator's staff: sign in, or use the operator token of this server (CAF_API_TOKEN). On the server itself, with no token configured, press Open."),
       message ? h("div", { class: "notice warn" }, message) : null,
+      signInWith("/shop/admin", "or use the operator token"),
       h("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); setTok($("#tok").value.trim()); load(); } },
         h("label", { class: "f" }, "Operator token", h("input", { type: "password", id: "tok", autocomplete: "off" })),
         h("button", { class: "btn primary", type: "submit" }, "Open"))));
@@ -64,13 +65,13 @@
 
   async function load() {
     try {
-      const [ov, cs, cat, fl] = await Promise.all([api("/shop/admin/api/overview"), api("/shop/admin/api/customers"), Shop.api("/shop/catalog", { token: "" }), api("/shop/admin/api/flows")]);
-      customers = cs; catalog = cat; flows = fl; overview = ov;
+      const [ov, cs, cat, fl, me] = await Promise.all([api("/shop/admin/api/overview"), api("/shop/admin/api/customers"), Shop.api("/shop/catalog", { token: "" }), api("/shop/admin/api/flows"), api("/auth/me").catch(() => null)]);
+      customers = cs; catalog = cat; flows = fl; overview = ov; who = me;
       render();
       const handed = /[#&](draft=[A-Za-z0-9_-]+)/.exec(location.hash);   // older console builds hand their plan to this page
       if (handed) location.replace(BASE + "/shop/designer#" + handed[1]);
       else if (/[#&]new\b/.test(location.hash)) location.replace(BASE + "/shop/designer");
-    } catch (e) { setTok(""); gate(e.status === 401 || e.status === 403 ? "Not accepted: " + e.message : "Could not load: " + e.message); }
+    } catch (e) { const session = getTok().startsWith("cxs_"); setTok(""); gate(e.status === 401 || e.status === 403 ? (session ? e.message : "Not accepted: " + e.message) : "Could not load: " + e.message); }
   }
   async function refreshFlows() { flows = await api("/shop/admin/api/flows"); }
 
@@ -80,10 +81,14 @@
       h("div", { class: "row", style: "margin-bottom:14px" }, h("div", null, h("h1", null, "Shop admin"), h("p", { class: "muted small" }, "Model provider on this server: ", h("strong", null, ov.provider), " · " + ov.customers + " customers, " + ov.active + " active · " + flows.filter(f => f.status === "published").length + " flows published")),
         h("div", { class: "filters right", style: "margin:0" }, h("div", { class: "seg", role: "group" },
           h("button", { type: "button", "aria-pressed": section === "customers", onclick: () => { section = "customers"; location.hash = ""; render(); } }, "Customers"),
-          h("button", { type: "button", "aria-pressed": section === "flows", onclick: () => { section = "flows"; location.hash = "flows"; render(); } }, "Flows"))),
-        h("button", { class: "btn sm ghost", type: "button", onclick: () => { setTok(""); gate(); } }, "Sign out")),
+          h("button", { type: "button", "aria-pressed": section === "flows", onclick: () => { section = "flows"; location.hash = "flows"; render(); } }, "Flows"),
+          h("button", { type: "button", "aria-pressed": section === "operators", title: "The operator's own staff who sign in", onclick: () => { section = "operators"; location.hash = "operators"; render(); } }, "Operators"),
+          h("button", { type: "button", "aria-pressed": section === "audit", title: "Who changed what", onclick: () => { section = "audit"; location.hash = "audit"; render(); } }, "Audit log"))),
+        who && who.user ? h("span", { class: "small muted" }, who.user.name || who.user.email, " (" + who.user.role + ")") : null,
+        who && who.user && !who.can.includes("operate") ? h("span", { class: "chip warn", title: "Your role sees everything and changes nothing. An operator admin can change it." }, "view only") : null,
+        h("button", { class: "btn sm ghost", type: "button", onclick: async () => { await signOut(getTok()); setTok(""); gate(); } }, "Sign out")),
       h("div", { class: "stats", style: "margin-bottom:16px" }, stat(num(ov.usage.totals.runs), "agent runs this month"), stat(num(ov.usage.totals.llm_calls), "model calls"), stat(num(ov.usage.totals.input_tokens + ov.usage.totals.output_tokens), "tokens"), stat(num(ov.requests_new), "new access requests")),
-      section === "flows" ? flowsSection() :
+      section === "flows" ? flowsSection() : section === "operators" ? operatorsSection() : section === "audit" ? auditSection() :
       h("div", { class: "two" },
         h("div", { class: "stack-lg" }, customersPanel(), selected ? detailPanel() : h("section", { class: "panel" }, h("p", { class: "muted" }, "Pick a customer to manage subscriptions, keys, policy, checks and usage.")), requestsPanel()),
         h("aside", { class: "stack" }, newCustomerPanel(), usagePanel(ov))));
@@ -126,7 +131,7 @@
   }
   function detailPanel() {
     const c = selected;
-    const tabs = [["subscriptions", "Subscriptions"], ["keys", "Keys"], ["policy", "Policy"], ["systems", "Systems"], ["check", "Agent check"], ["usage", "Usage"], ["connect", "Connection"]];
+    const tabs = [["subscriptions", "Subscriptions"], ["keys", "Keys"], ["people", "People"], ["policy", "Policy"], ["systems", "Systems"], ["check", "Agent check"], ["usage", "Usage"], ["connect", "Connection"]];
     return h("section", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", null, c.name), h("span", { class: "muted small mono" }, c.id), statusChip(c.status), warnChip(c.warning, () => { tab = "policy"; select(c.id); }),
         h("span", { class: "right row" },
@@ -134,7 +139,27 @@
             Object.entries(catalog.run_modes).map(([k, m]) => h("option", { value: k, selected: k === c.run_mode }, m.name))),
           h("button", { class: "btn sm " + (c.status === "active" ? "danger" : ""), type: "button", onclick: async () => { await api("/shop/admin/api/customers/" + c.id, { method: "PATCH", body: { status: c.status === "active" ? "suspended" : "active" } }); select(c.id); } }, c.status === "active" ? "Suspend" : "Activate"))),
       h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) => h("button", { role: "tab", "aria-selected": id === tab, type: "button", onclick: () => { tab = id; select(c.id); } }, label))),
-      { subscriptions: subsTab, keys: keysTab, policy: policyTab, systems: systemsTab, check: checkTab, usage: usageTab, connect: connectTab }[tab](c));
+      { subscriptions: subsTab, keys: keysTab, people: peopleTab, policy: policyTab, systems: systemsTab, check: checkTab, usage: usageTab, connect: connectTab }[tab](c));
+  }
+  // ------------------------------------------------------------------------------------------ people and the audit log
+  function peopleTab(c) {
+    return h("div", { class: "stack" },
+      h("p", { class: "small muted" }, "The people of " + c.name + " who sign in through the identity provider, and what each may do. A key stays the credential of their software; a person is who a decision on a held action is recorded against. Owners add and remove their own colleagues from the portal."),
+      people({ api, path: "/shop/admin/api/customers/" + encodeURIComponent(c.id) + "/users", first: "owner", role: "member", empty: "Nobody yet. Add the account's first owner below; they can add their colleagues." }),
+      h("h4", { style: "margin-top:6px" }, "Activity on this account"),
+      auditLog({ api, path: "/shop/admin/api/audit", customer: c.id }));
+  }
+  function operatorsSection() {
+    return h("div", { class: "two" },
+      h("section", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "Operators"), h("span", { class: "muted small" }, "your own staff who sign in to run this layer")),
+        people({ api, path: "/shop/admin/api/operators", first: "admin", role: "viewer", empty: "Nobody yet. Until someone is added, the operator token is the way in." })),
+      h("aside", { class: "stack" }, h("div", { class: "panel stack" }, h("h4", null, "How people get in"),
+        h("p", { class: "small muted" }, "People sign in through your identity provider; this layer keeps no passwords. Someone has to be added here, or to a customer's account, before their sign-in is accepted."),
+        h("p", { class: "small muted" }, "The operator token keeps working, for scripts and for the first sign-in. What it does is recorded as the operator token; what a person does is recorded under their name."))));
+  }
+  function auditSection() {
+    return h("section", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "Audit log"), h("span", { class: "muted small" }, "who changed what: accounts, keys, subscriptions, policies, systems, people, flows, sign-ins and every decision on a held action")),
+      auditLog({ api, path: "/shop/admin/api/audit", accounts: true, verify: "/shop/admin/api/audit/verify" }));
   }
   function subsTab(c) {
     const current = new Map(c.subscriptions.map(s => [s.kind + ":" + s.item_id, s]));
@@ -359,7 +384,10 @@
     catch (e) { toast(e.message, 6000); }
   }
 
-  if (!getTok() && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") gate(); else load();
+  const problem = signinError();
+  if (problem) gate("The sign-in did not go through. " + problem);
+  else if (!getTok() && signedInAs("customer")) gate("You are signed in to a customer account. This page is for the operator's staff.");
+  else if (!getTok() && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") gate(); else load();
 })();
 </script>
 </body>

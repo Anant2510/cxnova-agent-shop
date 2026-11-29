@@ -562,7 +562,8 @@ class Orchestrator:
 
     @staticmethod
     def _overlay(step_id: str, result: dict[str, Any], decided: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        """Show decisions taken mid-run on the step's actions (the graph state catches up at the approval gate)."""
+        """Show decisions taken mid-run on the step's actions (the graph state catches up at the approval gate), and on
+        every decided action who decided it and when, as the approvals ledger has it."""
         actions = result.get("pending_actions") or []
         if not any(f"{step_id}/{a.get('id')}" in decided for a in actions):
             return result
@@ -572,6 +573,8 @@ class Orchestrator:
             rec = decided.get(f"{step_id}/{a.get('id')}")
             if rec and a.get("status") == "pending":
                 a = {**a, "status": shown_status(rec["status"]), "result": rec.get("result") or a.get("result")}
+            if rec and rec.get("decided_by"):
+                a = {**a, "decided_by": rec["decided_by"], "decided_at": rec.get("decided_at")}
             merged.append(a)
         out["pending_actions"] = merged
         if out.get("status") == "needs_approval" and not any(a.get("status") == "pending" for a in merged):

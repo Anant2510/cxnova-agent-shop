@@ -271,6 +271,7 @@ orchestration designer at `/shop/designer`, the agent console at `/console`, the
 | Entitlements | With a customer key, `/agents`, `/flows`, `/playbooks`, the MCP tool list, the A2A card and every run are limited to the subscription; a planned step outside it is skipped and reported |
 | Run modes | 1 Coforge Cloud (the layer's model), 2 Coforge Cloud with the customer's model, 3 Customer Cloud (this same image in the customer's environment). Modes 1 and 2 are not chosen by hand: they follow the policy's `models` block (a customer model makes the account mode 2, `provider: coforge` makes it mode 1), the API and the CLI refuse a mode the policy contradicts (409, with what to do instead), and an account configured before the two were tied is flagged *model not set* in the console and the portal until its policy is saved. In the admin console, asking for mode 2 opens the policy with the provider templates and what each needs filled in; mode 3 is a deployment fact and is set directly. `/admin` lands on the console |
 | Customer policy | `config/policies/example-customer.yaml`: provider, endpoint, credential (`api_key_env` on the server, or inline and encrypted with `CAF_SECRET_KEY`), routing tiers → the customer's deployments, masking before the model (email, phone, policy and card numbers, IBAN), images on/off, allowed websites, approvals, runs per day and tokens per month |
+| People, roles, the audit log | Single sign-on through your identity provider (OpenID Connect: Entra ID, Okta, Google, Keycloak), off until configured. Operator staff under Admin → **Operators**, a customer's people under the customer → **People** (its owners manage their own from the portal), or `caf shop users`. A policy can leave held actions to named people (`actions.approvers_only`). Admin → **Audit log** and `caf shop audit [--verify]` say who changed what. [docs/IDENTITY.md](docs/IDENTITY.md) |
 | Each customer's own systems | A customer's runs reach the systems that customer connected (admin console → customer → **Systems**, `caf shop systems <customer> --set file.yaml`, or `PUT /shop/admin/api/customers/{id}/systems/{kind}`) and no other customer's, and never a system the server is connected to for its operator. Credentials are stored encrypted with `CAF_SECRET_KEY`, or named as an environment variable on the server, and are shown as `***` from then on. `reach.systems` in the policy says what agents may do with each kind (none, read, read_write) and is enforced. What the layer keeps between runs (quote bank, learnings, index, drafts) is kept apart per customer, and a customer's run reads only its own files under `runs/`. A result's `provenance.systems` says whose system each connector was. **My account** shows the customer its systems |
 | Metering | Every agent run, and every step of an orchestrated run (once per step, so a flow that uses one agent in five steps is metered five times): customer, agent, step, version, surface, run mode, provider, tokens, cost, duration, outcome. A run still going is metered when it settles; the daily run limit counts runs when they start. `caf shop usage`, `/shop/me/usage`, the admin usage view |
 | Assessment and the workshop | Before a goal runs, the plan is held against it (`POST /plan` → `feasibility`, one model call): each requirement of the goal is marked covered, partial or missing by the planned steps, with what the run will deliver (`can_do`), what it will not (`cannot_do`), and for each gap the agent that would fill it. The portal's Launch runs this before every goal: when everything is covered the run starts at once; otherwise the assessment is shown and the person runs what is covered or **makes the missing agent**. The workshop drafts it (`POST /agents/draft`: contract, skill, catalog entry, one model call), the operator reviews every field, and `POST /agents/made` registers it: it is a pack agent of the `made` pack (`$CAF_DATA_DIR/packs/made.yaml`), modelled on the layer's model (or the customer's, by policy), contract-checked, in every catalog, callable from REST, MCP (the tool list follows without a restart), A2A and flows, metered and priced, picked by the planner for later goals, and kept across restarts and updates. `GET /agents/made` lists them, `DELETE /agents/made/{id}` removes one. The assessment a run was started from stays with the run (Scope, on the run page) |
@@ -279,7 +280,11 @@ orchestration designer at `/shop/designer`, the agent console at `/console`, the
 | Branding | CX Nova (Campaign Studio's palette, IBM Plex); `CAF_PRODUCT_NAME`, `CAF_COMPANY` override it |
 
 Roles on the API: the operator token (`CAF_API_TOKEN`) is admin; a customer key is that customer; with no token
-configured, local calls are admin. The layer's records live in `data/shop.db` (`CAF_DATA_DIR`). The product was
+configured, local calls are admin. With an identity provider configured (`CAF_OIDC_ISSUER`, `CAF_OIDC_CLIENT_ID`),
+people sign in as themselves beside those: the operator's staff (`admin`, `viewer`) and a customer's people (`owner`,
+`approver`, `member`, `viewer`), each seeing their own account and doing what their role allows. Who decided a held
+action is recorded by name, every administrative change is in an audit log that shows tampering, and the A2A agent card
+is signed: [docs/IDENTITY.md](docs/IDENTITY.md). The layer's records live in `data/shop.db` (`CAF_DATA_DIR`). The product was
 called CX Nova Agent Shop before; the URL paths (`/shop/...`), the `/agentshop` prefix on the VM and the Windows
 service name `CXNovaAgentShop` keep that name so existing links and installs go on working. The MCP server is now
 named `cxnova-orchestration`: a client configured under the old name keeps working, since the name in a client's
@@ -304,7 +309,9 @@ the browser with their model steps on the server; pack agents and pack flows run
 
 Access: with no `CAF_API_TOKEN`, the server answers only this computer (`127.0.0.1`). To serve other people, set a long
 random `CAF_API_TOKEN` and listen on all interfaces; the page asks for the token once (or open
-`https://<host>/console?token=<token>` once, and it is remembered in that browser):
+`https://<host>/console?token=<token>` once, and it is remembered in that browser). The console's model calls spend
+this server's own model, so `POST /console/llm` answers the operator only (the token, an operator admin signed in, or
+a local caller): a customer's key runs agents through its subscription and policy, from the portal or the API:
 
 ```bash
 CAF_API_TOKEN=$(openssl rand -hex 32) caf serve --host 0.0.0.0
@@ -374,10 +381,14 @@ predictions, parameters, method and calibration: [`docs/VOYAGERAI_PROPENSITY.md`
   VoyagerAI (`tests/test_intellisight_voyagerai.py`): the engine's totals, year-over-year, monthly series, rates and
   filtered reports checked against an independent sum over the sample's 1,800 rows; the flows hand the dataset on;
   wrong input fails plainly; every VoyagerAI stage's output reaches the next; the routers reach both packs without
-  moving the blueprint's goals. The designer was driven end to end in Chromium.
+  moving the blueprint's goals. The designer was driven end to end in Chromium. People (`tests/test_identity.py`):
+  sign-in end to end against a stand-in OpenID Connect provider, in tests and in Chromium; what each role may do; who
+  decided a held action on REST, MCP and A2A; the audit log and its chain; the agent card's signature, also verified
+  with the official A2A Python SDK.
 * Needs your environment: real model calls (set a provider key and run `caf health --live`; add `--packs` for the
-  pack agents), the Campaign Studio home runner against the real studio, and vendor adapters
-  against live tenants (GA4, Adobe Analytics/Target/AJO/AEM, Optimizely, Braze, Jira ...). Open questions per vendor
-  API are listed in `docs/CONNECTORS.md`.
+  pack agents), the Campaign Studio home runner against the real studio, vendor adapters
+  against live tenants (GA4, Adobe Analytics/Target/AJO/AEM, Optimizely, Braze, Jira ...), and single sign-on against
+  your identity provider's tenant (Entra ID, Okta, Google). Open questions per vendor API are listed in
+  `docs/CONNECTORS.md`.
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the layer diagram and design rules.

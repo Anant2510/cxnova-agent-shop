@@ -102,9 +102,15 @@ def customer_of(request: Request) -> dict[str, Any] | None:
     return getattr(request.state, "customer", None)
 
 
-def require_admin(request: Request) -> None:
+def require_admin(request: Request, *, change: bool = False) -> None:
+    """The operator: its token, one of its staff signed in, or a local caller. `change`: for something that changes or
+    spends even though it is asked for with a GET, so one of the staff who only views is turned away too (every other
+    change of theirs is refused before it gets here)."""
     if role_of(request) not in ("admin", "local"):
-        raise HTTPException(403, "This needs the operator token (CAF_API_TOKEN), not a customer key.")
+        raise HTTPException(403, "This needs the operator: its token (CAF_API_TOKEN) or an operator's sign-in, not a customer's key or person.")
+    user = getattr(request.state, "user", None)
+    if change and user is not None and "operate" not in (user.get("can") or ()):
+        raise HTTPException(403, "Your role sees everything and changes nothing. An operator admin can change it.")
 
 
 def require_customer(request: Request) -> dict[str, Any]:

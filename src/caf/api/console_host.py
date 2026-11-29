@@ -18,13 +18,14 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from ..branding import PRODUCT
 from ..core.llm import LLM, LLMError
 from ..core.throttle import ThrottleTimeout, retry_after_of
+from ..shop.api import require_admin
 
 PROVIDER_LABELS = {
     "anthropic_foundry": "Claude on Microsoft Foundry",
@@ -266,8 +267,11 @@ def register(app: FastAPI, settings: Any) -> None:
         return host_info()
 
     @app.post("/console/llm")
-    def console_llm(req: ConsoleCall) -> Any:
-        """One model call from the console page, on the framework's provider and shared throttle."""
+    def console_llm(req: ConsoleCall, request: Request) -> Any:
+        """One model call from the console page, on the framework's provider and shared throttle. The provider is this
+        server's own, so the call is the operator's to make (its token, its staff, or a local caller): a customer's key
+        or person runs agents through their subscription and policy, never a free prompt on the operator's model."""
+        require_admin(request, change=True)
         if llm.offline:
             return JSONResponse({"code": "unavailable", "message": "No model provider is configured on this server."}, 503)
         tier = req.tier if req.tier in TIERS else TIER_FROM_PAGE.get(req.model_tier or "", "balanced")

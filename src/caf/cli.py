@@ -262,16 +262,23 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from .branding import PRODUCT
     from .health import protocols_line
 
+    from .shop import get_shop
+
     root_path = (os.environ.get("CAF_ROOT_PATH") or "").rstrip("/")  # e.g. /agentshop behind a reverse proxy prefix
     host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     base = f"http://{host}:{args.port}{root_path}"
+    people = get_shop(settings).identity.status()
     print(f"\n  {PRODUCT.name}\n"
           f"  Storefront:      {base}/shop\n"
           f"  Agent console:   {base}/console\n"
           f"  Admin:           {base}/shop/admin\n"
           f"  API docs:        {base}/docs\n"
           f"  Model provider:  {settings.llm.resolved_provider()}\n"
-          f"  Protocols:       {protocols_line()}\n", file=sys.stderr, flush=True)
+          f"  Protocols:       {protocols_line()}\n"
+          f"  Sign-in:         {'single sign-on with ' + people['provider'] + ', ' if people['sso'] else ''}customer keys and the operator token"
+          f"{'' if people['sso'] else ' (single sign-on is not set up: CAF_OIDC_ISSUER, CAF_OIDC_CLIENT_ID)'}\n"
+          f"  Agent card:      {'signed (' + people['card_signing'] + ')' if people['card_signing'] else 'not signed (set CAF_SECRET_KEY)'}\n",
+          file=sys.stderr, flush=True)
     uvicorn.run("caf.api.server:app", host=args.host, port=args.port, reload=False, root_path=root_path, proxy_headers=True,
                 forwarded_allow_ips=os.environ.get("CAF_FORWARDED_ALLOW_IPS", "127.0.0.1"))
     return 0
@@ -380,11 +387,16 @@ def cmd_shop(args: argparse.Namespace) -> int:
                 return 0
             if args.customer_id != workspace.OPERATOR and not store.get_customer(args.customer_id):
                 raise ShopError(f"no customer {args.customer_id!r} (the operator's own workspace is `{workspace.OPERATOR}`)")
+            account = "" if args.customer_id == workspace.OPERATOR else args.customer_id
             if args.clear:
-                print("cleared" if workspace.clear(args.customer_id) else "nothing was saved")
+                cleared = workspace.clear(args.customer_id)
+                if cleared:
+                    shop.identity.record("workspace.cleared", target=args.customer_id, customer_id=account)
+                print("cleared" if cleared else "nothing was saved")
                 return 0
             if args.set:
                 facts = workspace.save(args.customer_id, Path(args.set).read_text(encoding="utf-8"))
+                shop.identity.record("workspace.saved", target=args.customer_id, customer_id=account, detail={"parts": sorted(facts)})
                 print(f"saved the workspace of {args.customer_id}: {', '.join(sorted(facts))}")
                 return 0
             facts = workspace.load(args.customer_id)
@@ -459,6 +471,71 @@ def cmd_shop(args: argparse.Namespace) -> int:
                 note = f"  needs {', '.join(r['needs'])}" if r["connected"] and r["needs"] else f"  ! {r['error']}" if r.get("error") else ""
                 print(f"  {r['kind']:<13} {state:<34} {may.get(r['access'], r['access']):<15} {', '.join(p['provider'] for p in r['can_connect']) or '-'}{note}")
             return 0
+        if what == "users":   # the people who sign in: a customer account's, or (no customer) the operator's own staff
+            people = shop.identity
+            account = args.customer_id or None
+            if account:
+                store.get_customer(account)
+
+            def named(email: str) -> dict[str, Any]:
+                user = people.user_by_email(email)
+                if user is None or (user["customer_id"] or None) != account:
+                    raise ShopError(f"{email} is not one of " + (f"the people of {account}" if account else "the operator's staff"))
+                return user
+
+            if args.add:
+                if not args.role:
+                    raise ShopError("--add needs --as ROLE: " + ("owner | approver | member | viewer" if account else "admin | viewer"))
+                user = people.add_user(args.add, role=args.role, customer_id=account, name=args.name or "")
+                print(f"added {user['email']} as {user['role']} of {account or 'the operator staff'}; they sign in through the identity provider")
+            if args.change:
+                if not args.role:
+                    raise ShopError("--change needs --as ROLE")
+                user = people.update_user(named(args.change)["id"], role=args.role)
+                print(f"{user['email']} is now {user['role']}; their sessions were ended")
+            for email, status in ((args.suspend, "suspended"), (args.restore, "active")):
+                if email:
+                    user = people.update_user(named(email)["id"], status=status)
+                    print(f"{user['email']} is {user['status']}")
+            if args.remove:
+                people.remove_user(named(args.remove)["id"])
+                print(f"removed {args.remove}")
+            rows = [people.shown(u) for u in people.users(account)]
+            if args.json:
+                print(json.dumps(rows, indent=2, default=str))
+                return 0
+            from .shop.oidc import provider_for
+
+            provider = provider_for(shop.settings)
+            if not rows:
+                print(f"nobody yet: caf shop users {account + ' ' if account else ''}--add person@example.com --as {'owner' if account else 'admin'}")
+            for u in rows:
+                print(f"  {u['email']:<38} {u['role']:<9} {u['status']:<10} {u['name'] or '-':<24} last sign-in {u['last_login_at'] or 'never'}")
+            if not provider.enabled:
+                print("\n  ! single sign-on is not set up on this server (CAF_OIDC_ISSUER, CAF_OIDC_CLIENT_ID): nobody can sign in yet")
+            return 0
+        if what == "audit":   # who changed what: accounts, keys, subscriptions, policies, systems, people, flows, sign-ins, decisions
+            people = shop.identity
+            if args.verify:
+                check = people.verify()
+                if args.json:
+                    print(json.dumps(check, indent=2))
+                elif check["ok"]:
+                    print(f"the audit log is intact: {check['entries']} entries, each following from the one before it")
+                else:
+                    print(f"the audit log does not hold together at entry {check['broken_at']}: {check['problem']} "
+                          f"({check['checked']} of {check['entries']} entries before it check out)")
+                return 0 if check["ok"] else 1
+            entries = people.audit(customer_id=args.customer, action=args.action, actor=args.actor, since=args.since, limit=args.limit)
+            if args.json:
+                print(json.dumps(entries, indent=2, default=str))
+                return 0
+            if not entries:
+                print("nothing recorded" + (" for that filter" if args.customer or args.action or args.actor or args.since else " yet"))
+            for e in reversed(entries):   # oldest first, as a log reads
+                detail = json.dumps(e["detail"], ensure_ascii=False, sort_keys=True) if e["detail"] else ""
+                print(f"  {e['id']:>5}  {e['ts'][:19].replace('T', ' ')}  {e['actor']:<34} {e['action']:<20} {(e['customer_id'] or '-'):<16} {e['target']:<28} {detail}")
+            return 0
         if what == "check":
             c = store.get_customer(args.customer_id)
             only = [a.strip() for a in args.only.split(",")] if args.only else None
@@ -527,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=int(os.environ.get("CAF_PORT", "8080"))); p.set_defaults(fn=cmd_serve)
     p = sub.add_parser("mcp"); p.set_defaults(fn=cmd_mcp)
     p = sub.add_parser("export-catalog"); p.add_argument("out"); p.set_defaults(fn=cmd_export)
-    p = sub.add_parser("shop", help="the Agent Shop: customers, keys, subscriptions, policies, checks, usage")
+    p = sub.add_parser("shop", help="the Agent Shop: customers, keys, subscriptions, policies, systems, people, the audit log, checks, usage")
     ss = p.add_subparsers(dest="shop_cmd", required=True)
     q = ss.add_parser("customers", help="list customers"); q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
     q = ss.add_parser("add", help="add a customer"); q.add_argument("customer_id"); q.add_argument("name")
@@ -546,6 +623,19 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("customer_id"); q.add_argument("--set", metavar="FILE", help="YAML or JSON naming each kind and its connection: {cms: {provider: contentful, ...}}; credentials are stored encrypted")
     q.add_argument("--disconnect", metavar="KIND", help="remove the customer's connection for this kind and its stored credentials")
     q.add_argument("--access", metavar="KIND=LEVEL", help="what the agents may do with a kind: none | read | read_write")
+    q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
+    q = ss.add_parser("users", help="the people who sign in (single sign-on): a customer account's, or with no customer the operator's own staff")
+    q.add_argument("customer_id", nargs="?", help="a customer account; leave out for the operator's staff")
+    q.add_argument("--add", metavar="EMAIL", help="let this person in, with --as ROLE (their e-mail as the identity provider has it)")
+    q.add_argument("--as", dest="role", metavar="ROLE", help="owner | approver | member | viewer in a customer account; admin | viewer for the operator's staff")
+    q.add_argument("--name", help="with --add: the person's name"); q.add_argument("--change", metavar="EMAIL", help="give this person another role, with --as ROLE")
+    q.add_argument("--suspend", metavar="EMAIL"); q.add_argument("--restore", metavar="EMAIL"); q.add_argument("--remove", metavar="EMAIL")
+    q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
+    q = ss.add_parser("audit", help="the audit log: who changed what (accounts, keys, policies, systems, people, flows), sign-ins and decisions on held actions")
+    q.add_argument("--customer", help="one customer account"); q.add_argument("--action", help="starts with, e.g. policy, user, key, approval, signin")
+    q.add_argument("--actor", help="starts with, e.g. user:rina@ or key: or cli:"); q.add_argument("--since", help="from this date or time (ISO, e.g. 2026-11-01)")
+    q.add_argument("--limit", type=int, default=50, help="how many entries, newest (default 50)")
+    q.add_argument("--verify", action="store_true", help="check the log's hash chain: exit code 1 when an entry was changed or removed")
     q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_shop)
     q = ss.add_parser("demo", help="create (or reset) the two demo customers, Harbor Bank over MCP and Xperion Airways over A2A, and print how each connects")
     q.add_argument("--base-url", help="the address customers use (default: CAF_PUBLIC_URL)"); q.add_argument("--rotate-keys", action="store_true", help="revoke their keys and issue new ones")

@@ -28,7 +28,9 @@ from ..config import Settings
 from ..core import LLM, RunContext, all_agents, catalog, expected_agent_ids, get_agent, new_run_id
 from ..core.security import service_settings
 from ..orchestrator.playbooks import Playbook, StepDef, builtin_playbooks, set_extra_source
+from . import context as shop_context
 from .flows import Flow, FlowInput, FlowStep, flow_from_playbook, now_iso, validate_flow
+from .identity import Identity, role_can
 from .policy import CustomerPolicy, PolicyConfigError, load_policy
 from .store import RUN_MODES, ShopError, ShopStore
 
@@ -56,6 +58,7 @@ class ShopService:
     def __init__(self, settings: Settings, store: ShopStore | None = None):
         self.settings = service_settings(settings)
         self.store = store or ShopStore(settings=settings)
+        self.identity = Identity(self.store, self.settings)   # people, sessions, the audit log, the card's signing key
         self._lock = threading.Lock()
         self._catalog_cfg: dict[str, Any] | None = None
         self._flow_listeners: list[Callable[[ShopService], None]] = []
@@ -77,7 +80,7 @@ class ShopService:
         A credential that comes back as the mask keeps the one stored."""
         pol = policy if isinstance(policy, CustomerPolicy) else load_policy(policy)
         before = self.policy_of(self.store.get_customer(customer_id))
-        problems = pol.problems(customer_id, self.settings)
+        problems = pol.problems(customer_id, self.settings) + self._approver_problems(customer_id, pol)
         if problems:
             raise ShopError("policy rejected: " + "; ".join(problems), 400)
         stored = pol.for_storage(before)
@@ -255,6 +258,58 @@ class ShopService:
             ctx.connectors.llm = llm
         return ctx
 
+    # ------------------------------------------------------------------------------- who may decide a held action
+    def sign_in_enabled(self) -> bool:
+        from .oidc import provider_for
+
+        return provider_for(self.settings).enabled
+
+    def _approver_problems(self, customer_id: str, pol: CustomerPolicy) -> list[str]:
+        """Why `actions.approvers_only` cannot be kept as asked: it leaves decisions to named people, so there have to be
+        some, they have to be able to sign in, and each has to be someone of this account whose role decides. Checked
+        when the policy is saved, so a policy never leaves an account with nobody who can decide."""
+        if not pol.actions.approvers_only:
+            return []
+        named = [str(a).strip().lower() for a in pol.actions.approvers if str(a).strip()]
+        if not named:
+            return ["actions.approvers_only leaves decisions to the people in actions.approvers, and it names nobody"]
+        if not self.sign_in_enabled():
+            return ["actions.approvers_only needs people to sign in, and single sign-on is not set up on this server (CAF_OIDC_ISSUER, CAF_OIDC_CLIENT_ID)"]
+        can = {u["email"] for u in self.identity.users(customer_id) if u["status"] == "active" and role_can(u["role"], "approve")}
+        missing = [a for a in named if a not in can]
+        return [f"actions.approvers_only: {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not among this account's people who can decide "
+                "(add them under People as approver or owner first)"] if missing else []
+
+    def require_approver(self, customer: dict[str, Any] | None, run_id: str = "") -> None:
+        """Raise unless the caller may approve or reject a held action of this account's run. Asked wherever a decision
+        is taken (REST, MCP, A2A).
+
+        A person needs a role that approves (owner, approver; the operator's admin). Where the account's policy leaves
+        decisions to its named approvers (`actions.approvers_only`), a decision has to come from one of those people,
+        signed in: a key is not a person, and neither is everyone with the role. Otherwise the account's key decides
+        too, as it always has. The operator can decide on any run."""
+        user = shop_context.user()
+        if user is not None and not role_can(user["role"], "approve"):
+            why = ("Your role sees everything and changes nothing, so it cannot decide a held action." if not user.get("customer_id") else
+                   f"Your role ({user['role']}) can start runs but not decide held actions. An owner of your account can change that.")
+            self.identity.record("approval.refused", target=run_id, customer_id=(customer or {}).get("id", ""), detail={"reason": "role"})
+            raise ShopError(why, 403)
+        if customer is None:
+            return   # the operator: its token, or an admin
+        actions = self.policy_of(customer).actions
+        named = [str(a).strip().lower() for a in actions.approvers if str(a).strip()]
+        if not actions.approvers_only or not named:
+            return
+        if user is None or user["email"] not in named:
+            self.identity.record("approval.refused", target=run_id, customer_id=customer["id"], detail={"reason": "not a named approver"})
+            raise ShopError("This account's policy leaves held actions to its named approvers (" + ", ".join(named) + "). "
+                            + ("A key is not a person: one of them has to sign in and decide." if user is None else "You are not one of them."), 403)
+
+    def note_decision(self, customer: dict[str, Any] | None, run_id: str, decisions: dict[str, Any], *, surface: str) -> None:
+        """A decision on held actions, in the audit log (the run's own ledger has it too, with what the action then did)."""
+        self.identity.record("approval.decided", target=run_id, customer_id=(customer or {}).get("id") or (self.store.run_owner(run_id) or ""),
+                             detail={"decisions": {str(k): str(v) for k, v in (decisions or {}).items()}, "surface": surface})
+
     # ------------------------------------------------------------------------------- the customer's systems
     def systems_view(self, customer: dict[str, Any]) -> list[dict[str, Any]]:
         """Every kind of system an agent can reach, as it stands for this customer. `serves` says what answers a run of
@@ -378,6 +433,8 @@ class ShopService:
                   "agents": [{k: r.get(k) for k in ("agent_id", "name", "live", "status", "summary", "error", "degraded_reasons",
                                                       "duration_ms", "llm_calls")} for r in rows]}
         self.store.update_customer(customer["id"], last_check=report)
+        self.identity.record("agents.checked", target=customer["id"], customer_id=customer["id"],   # it spends on the customer's model
+                             detail={"passed": report.get("passed"), "total": report.get("total"), "provider": report.get("provider")})
         return report
 
     # ------------------------------------------------------------------------------- flows (orchestrations)

@@ -71,6 +71,36 @@ def data_dir(settings: Any = None) -> Path:
     return _data_dir(settings)
 
 
+def policy_changes(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What a saved policy changed, for the audit log: the parts that differ, by name and never by value (a policy holds
+    credentials). `models.provider`, `limits.runs_per_day`, `connections.cms: connected contentful` ...
+
+    Both are read as whole policies first, so a part that was never written and is now written out with its default is
+    not reported as a change."""
+    try:
+        from .policy import CustomerPolicy
+
+        before, after = (CustomerPolicy.model_validate(p or {}).model_dump(mode="json") for p in (before, after))
+    except Exception:  # noqa: BLE001 - a stored policy this version cannot read is compared as it is
+        pass
+    out: list[str] = []
+    for part in sorted(set(before) | set(after)):
+        old, new = before.get(part), after.get(part)
+        if old == new:
+            continue
+        if part == "connections":
+            for kind in sorted(set(old or {}) | set(new or {})):
+                a, b = (old or {}).get(kind), (new or {}).get(kind)
+                if a != b:
+                    out.append(f"connections.{kind}: " + ("disconnected" if b is None else f"connected {b.get('provider')}" if a is None
+                                                         else f"changed ({b.get('provider')})"))
+        elif isinstance(old, dict) and isinstance(new, dict):
+            out += [f"{part}.{k}" for k in sorted(set(old) | set(new)) if old.get(k) != new.get(k)]
+        else:
+            out.append(part)
+    return out
+
+
 class ShopError(ValueError):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -82,6 +112,7 @@ class ShopStore:
         self.path = Path(path) if path else data_dir(settings) / "shop.db"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self.journal: Any = None   # the audit log's `record`, once the shop's identity is set up (caf.shop.identity)
         con = sqlite3.connect(self.path, timeout=30)
         try:
             con.executescript(SCHEMA)
@@ -101,12 +132,14 @@ class ShopStore:
             con.close()
 
     @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
+    def _db(self, write: bool = False) -> Iterator[sqlite3.Connection]:
+        """One short transaction. `write`: take the write lock before the first read, for a change that depends on what
+        it reads (another process, the command line beside the server, then waits instead of reading the same thing)."""
         with self._lock:
             con = sqlite3.connect(self.path, timeout=30, isolation_level=None)
             con.row_factory = sqlite3.Row
             try:
-                con.execute("BEGIN")
+                con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield con
                 if con.in_transaction:
                     con.execute("COMMIT")
@@ -116,6 +149,17 @@ class ShopStore:
                 raise
             finally:
                 con.close()
+
+    def _note(self, action: str, *, target: str = "", customer_id: str = "", **detail: Any) -> None:
+        """One line for the audit log: a change that was just made. Never a reason for the change itself to fail."""
+        if self.journal is None:
+            return
+        try:
+            self.journal(action, target=target, customer_id=customer_id, detail={k: v for k, v in detail.items() if v is not None})
+        except Exception:  # noqa: BLE001 - the change is made; the gap in the log is said where the operator looks
+            import logging
+
+            logging.getLogger("caf.shop.audit").exception("audit log: could not record %s on %s", action, target or customer_id)
 
     # ------------------------------------------------------------------------------- customers
     @staticmethod
@@ -139,6 +183,7 @@ class ShopStore:
                 raise ShopError(f"customer '{customer_id}' already exists", 409)
             db.execute("INSERT INTO customers(id,name,run_mode,contact,notes,policy,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
                        (customer_id, name.strip(), run_mode, contact, notes, json.dumps(policy or {}), ts, ts))
+        self._note("customer.created", target=customer_id, customer_id=customer_id, name=name.strip(), run_mode=run_mode)
         return self.get_customer(customer_id)
 
     def get_customer(self, customer_id: str) -> dict[str, Any]:
@@ -164,9 +209,19 @@ class ShopStore:
             raise ShopError("status must be active, suspended or ended")
         values = {k: (json.dumps(v) if k in ("policy", "last_check") and v is not None else v) for k, v in fields.items()}
         values["updated_at"] = now_iso()
-        self.get_customer(customer_id)
+        before = self.get_customer(customer_id)
         with self._db() as db:
             db.execute(f"UPDATE customers SET {', '.join(f'{k}=?' for k in values)} WHERE id=?", (*values.values(), customer_id))
+        def brief(value: Any) -> Any:
+            return value[:197] + "..." if isinstance(value, str) and len(value) > 200 else value
+
+        changed = {k: {"from": brief(before.get(k)), "to": brief(v)} for k, v in fields.items()
+                   if k in ("name", "run_mode", "status", "contact", "notes") and before.get(k) != v}
+        if changed:
+            self._note("customer.updated", target=customer_id, customer_id=customer_id, **changed)
+        parts = policy_changes(before.get("policy") or {}, fields["policy"] or {}) if "policy" in fields else []
+        if parts:   # a policy saved as it was changed nothing: there is nothing to record
+            self._note("policy.saved", target=customer_id, customer_id=customer_id, changed=parts)
         return self.get_customer(customer_id)
 
     # ------------------------------------------------------------------------------- API keys
@@ -179,6 +234,7 @@ class ShopStore:
         with self._db() as db:
             db.execute("INSERT INTO api_keys(id,customer_id,prefix,key_hash,label,created_at) VALUES(?,?,?,?,?,?)",
                        (key_id, customer_id, f"{KEY_PREFIX}_{key_id}", hash_key(full), label, ts))
+        self._note("key.issued", target=f"{KEY_PREFIX}_{key_id}", customer_id=customer_id, label=label or None)
         return full, {"id": key_id, "customer_id": customer_id, "prefix": f"{KEY_PREFIX}_{key_id}", "label": label, "created_at": ts}
 
     def list_keys(self, customer_id: str) -> list[dict[str, Any]]:
@@ -193,6 +249,7 @@ class ShopStore:
                              (now_iso(), key_id, customer_id))
             if cur.rowcount == 0:
                 raise ShopError("unknown or already revoked key", 404)
+        self._note("key.revoked", target=f"{KEY_PREFIX}_{key_id}", customer_id=customer_id)
 
     @staticmethod
     def looks_like_key(token: str) -> bool:
@@ -235,7 +292,10 @@ class ShopStore:
                 db.execute("INSERT OR REPLACE INTO subscriptions(customer_id,kind,item_id,starts_at,ends_at,status,created_at) "
                            "VALUES(?,?,?,?,?,?,?)", (customer_id, kind, item_id, item.get("starts_at") or ts, item.get("ends_at"),
                                                    item.get("status") or "active", ts))
-        return self.list_subscriptions(customer_id)
+        now = self.list_subscriptions(customer_id)
+        self._note("subscriptions.set", target=customer_id, customer_id=customer_id, replaced=replace,
+                   rents=sorted(f"{s['kind']}:{s['item_id']}" for s in now)[:200])
+        return now
 
     def list_subscriptions(self, customer_id: str, *, active_only: bool = False) -> list[dict[str, Any]]:
         with self._db() as db:
@@ -353,6 +413,7 @@ class ShopStore:
             cur = db.execute("UPDATE access_requests SET status=? WHERE id=?", (status, request_id))
             if cur.rowcount == 0:
                 raise ShopError("unknown request", 404)
+        self._note("request.status", target=str(request_id), status=status)
 
     # ------------------------------------------------------------------------------- flows (custom orchestrations)
     @staticmethod
@@ -384,7 +445,9 @@ class ShopStore:
             else:
                 db.execute("UPDATE flows SET data=?, status=?, version=?, updated_at=? WHERE id=?",
                            (json.dumps(data), flow.get("status") or row["status"], int(row["version"]) + 1, ts, flow_id))
-        return self.get_flow(flow_id)  # type: ignore[return-value]
+        saved = self.get_flow(flow_id)
+        self._note("flow.saved", target=flow_id, version=(saved or {}).get("version"), status=(saved or {}).get("status"))
+        return saved  # type: ignore[return-value]
 
     def set_flow_status(self, flow_id: str, status: str, *, published_at: str | None = None) -> dict[str, Any]:
         with self._db() as db:
@@ -395,6 +458,7 @@ class ShopStore:
             if published_at is not None:
                 data["published_at"] = published_at
             db.execute("UPDATE flows SET data=?, status=?, updated_at=? WHERE id=?", (json.dumps(data), status, now_iso(), flow_id))
+        self._note("flow.published" if status == "published" else "flow.unpublished", target=flow_id)
         return self.get_flow(flow_id)  # type: ignore[return-value]
 
     def delete_flow(self, flow_id: str) -> None:
@@ -403,6 +467,7 @@ class ShopStore:
             if cur.rowcount == 0:
                 raise ShopError(f"unknown flow '{flow_id}'", 404)
             db.execute("DELETE FROM subscriptions WHERE kind='flow' AND item_id=?", (flow_id,))
+        self._note("flow.deleted", target=flow_id)
 
     def flow_subscribers(self, flow_id: str) -> list[str]:
         with self._db() as db:

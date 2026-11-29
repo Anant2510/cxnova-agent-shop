@@ -70,6 +70,11 @@ function Show-Status {
     $a2a = if ($h.protocols -and $h.protocols.a2a) { "A2A $($h.protocols.a2a -join ' + ')" } else { "" }
     $mcp = if ($h.protocols -and $h.protocols.mcp) { ", MCP $($h.protocols.mcp.revision) (SDK $($h.protocols.mcp.sdk))" } else { "" }
     if ($a2a) { "protocols: $a2a$mcp" }
+    if ($h.identity) {
+      $sso = if ($h.identity.sso) { "single sign-on with $($h.identity.provider), customer keys and the operator token" } else { "customer keys and the operator token (single sign-on is not set up)" }
+      $card = if ($h.identity.card_signing) { "agent card signed ($($h.identity.card_signing))" } else { "agent card not signed (set CAF_SECRET_KEY)" }
+      "sign-in: $sso; $card"
+    }
   }
   catch { "health: not answering on port $Port yet (give it 20 seconds after a start, then check logs\service.log)" }
 }

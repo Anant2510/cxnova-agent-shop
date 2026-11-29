@@ -96,7 +96,10 @@ class ReachPolicy(BaseModel):
 
 class ActionsPolicy(BaseModel):
     need_approval: list[str] = Field(default_factory=lambda: ["*"], description="Publish-type actions held for an approver ('*' = all)")
-    approvers: list[str] = Field(default_factory=list)
+    approvers: list[str] = Field(default_factory=list, description="Who is expected to decide held actions, by e-mail")
+    approvers_only: bool = Field(default=False, description="true: a held action is decided only by one of `approvers`, signed in; the "
+                                 "account's key and its other people cannot. false: the key, and the account's people whose role "
+                                 "approves, decide.")
 
 
 class LimitsPolicy(BaseModel):

@@ -18,7 +18,7 @@
 <script src="{{BASE}}/shop/static/shop.js"></script>
 <script>
 (function () {
-  const { api, h, $, clear, token, setToken, toast, num, when, topbar, footer, copy, BASE } = Shop;
+  const { api, h, $, clear, token, setToken, toast, num, when, topbar, footer, copy, BASE, signInWith, signOut, signinError, signedInAs, people, auditLog } = Shop;
   $("#top").replaceWith(topbar("account"));
   $("#foot").replaceWith(footer());
   const main = $("#main");
@@ -26,20 +26,23 @@
   function gate(message) {
     clear(main).append(h("section", { class: "panel gate stack" },
       h("h1", { style: "font-size:20px" }, "Your account"),
-      h("p", { class: "muted small" }, "Paste the customer key you received. It stays in this browser only."),
+      h("p", { class: "muted small" }, "Sign in, or paste the customer key you received. It stays in this browser only."),
       message ? h("div", { class: "notice warn" }, message) : null,
+      signInWith("/shop/account", "or use a customer key"),
       h("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); setToken($("#key").value.trim()); load(); } },
         h("label", { class: "f" }, "Customer key", h("input", { type: "password", id: "key", placeholder: "cxn_…", autocomplete: "off", required: true })),
         h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit" }, "Open my account"), h("a", { class: "btn ghost", href: BASE + "/shop#request" }, "No key yet? Request access")))));
   }
   function statusChip(s) { return h("span", { class: "chip " + (s === "ok" ? "good" : s === "degraded" || s === "needs_approval" ? "warn" : "bad") }, s); }
   const SERVES = { customer: ["Yours", "good"], layer: ["This layer's", ""], demo: ["Demo data", "warn"], local: ["Not connected", ""], closed: ["Closed by your policy", "bad"] };
-  function show(me) {
+  function show(me, who) {
     const c = me.customer, conn = me.connection, u = me.usage || { totals: {}, lines: [] };
+    const person = who && who.user, owner = !!person && who.can.includes("manage");   // an owner, signed in, manages the account's people
     clear(main).append(
       h("div", { class: "row", style: "margin-bottom:14px" },
         h("div", null, h("h1", null, c.name), h("p", { class: "muted small" }, "Customer id ", h("code", null, c.id), " · run mode ", h("strong", null, conn.run_mode_number + ". " + conn.run_mode.replace(/_/g, " ")), " · since " + when(c.created_at))),
-        h("button", { class: "btn sm ghost right", type: "button", onclick: () => { setToken(""); gate(); } }, "Sign out")),
+        person ? h("span", { class: "small muted right" }, "Signed in as ", h("strong", null, person.name || person.email), " (" + person.role + ")") : null,
+        h("button", { class: "btn sm ghost" + (person ? "" : " right"), type: "button", onclick: async () => { await signOut(token()); setToken(""); gate(); } }, "Sign out")),
       h("div", { class: "two" },
         h("div", { class: "stack-lg" },
           h("section", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "Your agents"), h("span", { class: "muted small" }, me.entitled_agents.length + " subscribed")),
@@ -62,7 +65,11 @@
               block("REST", conn.rest.base_url + "\nPOST " + conn.rest.run_agent + (conn.rest.run_flow ? "\nPOST " + conn.rest.run_flow : "") + "\nPOST " + conn.rest.orchestrate + "\n" + conn.rest.header + "\nDocs: " + conn.rest.docs),
               block("MCP server (Claude, Copilot Studio, Agentforce, Cursor)", JSON.stringify(conn.mcp.client_config, null, 2) + "\n\nTools: " + conn.mcp.tools.join(", ")),
               block("A2A", "Agent card: " + conn.a2a.agent_card + "\nEndpoint: " + conn.a2a.endpoint + ((conn.a2a.skills || []).length ? "\nSkills: " + conn.a2a.skills.join(", ") : "")),
-              h("p", { class: "small muted" }, "The console at ", h("a", { href: conn.console }, conn.console), " runs the same agents in the browser."))),
+              h("p", { class: "small muted" }, "The portal at ", h("a", { href: conn.portal }, conn.portal), " runs your agents and flows in the browser."))),
+          owner ? h("section", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "People"), h("span", { class: "muted small" }, "who signs in to this account, and what each may do")),
+            people({ path: "/shop/me/users", role: "member" })) : null,
+          owner ? h("section", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "Activity"), h("span", { class: "muted small" }, "what was changed on this account and decided on its runs, and by whom")),
+            auditLog({ path: "/shop/me/audit" })) : null,
           h("section", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "Usage this month"), h("span", { class: "muted small" }, u.month)),
             h("div", { class: "stats" }, stat(num(u.totals.runs), "agent runs"), stat(num(u.totals.llm_calls), "model calls"), stat(num(u.totals.input_tokens), "input tokens"), stat(num(u.totals.output_tokens), "output tokens")),
             u.lines.length ? h("table", { style: "margin-top:12px" }, h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", { class: "num" }, "Runs"), h("th", { class: "num" }, "OK"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Tokens out"))),
@@ -75,6 +82,7 @@
               h("dt", null, "Masked"), h("dd", null, (me.policy.data.mask_before_model || []).join(", ") || "nothing"),
               h("dt", null, "Websites"), h("dd", null, (me.policy.reach.websites || []).join(", ") || "any public site"),
               h("dt", null, "Approvals"), h("dd", null, (me.policy.actions.need_approval || []).join(", ")),
+              h("dt", null, "Decided by"), h("dd", null, me.policy.actions.approvers_only ? (me.policy.actions.approvers || []).join(", ") + " only, signed in" : "your key, or your people whose role approves"),
               h("dt", null, "Limits"), h("dd", null, [me.policy.limits.runs_per_day && me.policy.limits.runs_per_day + " runs/day", me.policy.limits.tokens_per_month && num(me.policy.limits.tokens_per_month) + " tokens/month"].filter(Boolean).join(", ") || "none")),
             h("p", { class: "xs muted" }, "Policy version " + me.policy.version + (me.policy.signed_by ? ", signed by " + me.policy.signed_by : "") + ". Ask your Coforge contact to change it.")),
           h("div", { class: "panel stack" }, h("h4", null, "Your systems"),
@@ -91,9 +99,12 @@
     function stat(v, l) { return h("div", { class: "stat" }, h("span", { class: "v" }, v), h("span", { class: "l" }, l)); }
   }
   async function load() {
-    if (!token()) return gate();
-    try { show(await api("/shop/me")); }
-    catch (e) { setToken(""); gate(e.status === 401 || e.status === 403 ? "That key was not accepted: " + e.message : "Could not load your account: " + e.message); }
+    const problem = signinError();
+    if (problem) return gate("The sign-in did not go through. " + problem);
+    if (!token()) return gate(signedInAs("operator") ? "You are signed in as the operator's staff. This page is a customer's own account: the admin console has every account." : "");
+    try { const [me, who] = await Promise.all([api("/shop/me"), api("/auth/me").catch(() => null)]); show(me, who); }
+    catch (e) { const session = token().startsWith("cxs_"); setToken("");
+      gate(e.status === 401 || e.status === 403 ? (session ? e.message : "That key was not accepted: " + e.message) : "Could not load your account: " + e.message); }
   }
   load();
 })();

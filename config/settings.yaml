@@ -242,6 +242,18 @@ security:
   # connected to. Name other kinds to share them (comma-separated), `all` when this image runs in the customer's own cloud
   # (run mode 3: the server's systems are the customer's), or `none`. See docs/CONNECTORS.md.
   shared_connectors: ${CAF_SHARED_CONNECTORS:-}
+  # People sign in through the organisation's identity provider (OpenID Connect: Microsoft Entra ID, Okta, Google,
+  # Keycloak ...). Off until an issuer and a client id are set; customer keys and the operator token work either way.
+  # Register <CAF_PUBLIC_URL>/auth/callback with the provider as the redirect URI. See docs/IDENTITY.md.
+  oidc:
+    issuer: ${CAF_OIDC_ISSUER:-}                    # e.g. https://login.microsoftonline.com/<tenant id>/v2.0
+    client_id: ${CAF_OIDC_CLIENT_ID:-}
+    client_secret: ${CAF_OIDC_CLIENT_SECRET:-}      # leave empty for a public client (PKCE alone)
+    scopes: ${CAF_OIDC_SCOPES:-openid email profile}
+    name: ${CAF_OIDC_NAME:-}                        # what the button says: "Sign in with <name>"
+    admins: ${CAF_OIDC_ADMINS:-}                    # e-mails let in as operator admins on their first sign-in (comma-separated)
+    email_claim: ${CAF_OIDC_EMAIL_CLAIM:-}          # where the ID token says the e-mail (default: email, preferred_username, upn)
+  session_hours: ${CAF_SESSION_HOURS:-12}           # how long a sign-in lasts before the person signs in again
   allow_private_network: ${CAF_ALLOW_PRIVATE_NETWORK:-false}   # let agents fetch loopback / private / link-local hosts
   file_roots: [sample_data]                         # folders agents may read local files from (runs/ is always readable)
   allow_any_local_file: ${CAF_ALLOW_ANY_LOCAL_FILE:-false}

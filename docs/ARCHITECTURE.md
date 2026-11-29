@@ -85,6 +85,13 @@ Service controls, all in the `security` block of `config/settings.yaml` (or the 
 * **API access.** `CAF_API_TOKEN` set: every route except `/`, `/health`, `/docs`, `/openapi.json`, the A2A card and `/r/<code>`
   short links needs `Authorization: Bearer <token>` (or `X-API-Key`). Not set: only loopback clients are answered.
   `caf serve` binds `127.0.0.1` unless told otherwise. Cross-origin browser access is off unless `CAF_CORS_ORIGINS` lists origins.
+* **People.** With an OpenID Connect provider configured, a person signs in (authorization code with PKCE; the answer
+  is accepted only in the browser that asked) and the layer keeps a session for them, stored as a hash. A person is the
+  operator's staff or one customer's, with a role that decides what they may do (`caf.shop.identity`); a customer's
+  person sees exactly what that customer's key sees. Keys and the operator token remain the credentials of software.
+  Every administrative change, sign-in and decision on a held action is written to an audit log in which each entry
+  carries the hash of the one before. The two routes that spend the server's own model outside a run (`POST
+  /console/llm`, a live `GET /health/agents`) answer the operator only. See [IDENTITY.md](IDENTITY.md).
 * **Approval gates.** API callers can skip gates per request only when the operator enables
   `approvals.allow_request_auto_approve`; MCP tools never can (held actions need `approve_actions`, which MCP clients show
   to the user). Mandatory gates (blog publish) hold under every setting.

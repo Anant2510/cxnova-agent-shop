@@ -1,4 +1,5 @@
-/* Shared helpers for the shop pages: API calls with the stored token, small DOM utilities, formatting. */
+/* Shared helpers for the shop pages: API calls with the stored token, small DOM utilities, formatting, signing in through
+   the identity provider, and the two panels several pages show (the people of an account, the audit log). */
 (function () {
   const BASE = (function () {
     // works at the root and behind a reverse proxy prefix: the server wrote this script's address, so everything before
@@ -13,7 +14,28 @@
   function theme() { try { return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"; } catch (e) { return "light"; } }
   function setTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} document.documentElement.setAttribute("data-theme", t); }
   document.documentElement.setAttribute("data-theme", theme());
-  const TOKEN_KEY = "cxnova.shop.token";
+  const TOKEN_KEY = "cxnova.shop.token", ADMIN_KEY = "cxnova.shop.admin";   // a customer's key or person; the operator's token or staff
+
+  // A sign-in through the identity provider ends on a page of this layer with the session after the "#" (so it never
+  // reaches a server log). It is taken out of the address before anything else reads it and kept where that kind of
+  // account keeps its token: a customer's person in place of a customer key, the operator's staff in place of the token.
+  let signinProblem = "";
+  (function () {
+    const frag = location.hash.slice(1);
+    if (!/(^|&)(session|signin_error)=/.test(frag)) return;
+    const p = new URLSearchParams(frag), s = p.get("session") || "";
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { location.hash = ""; }
+    signinProblem = p.get("signin_error") || "";
+    if (!/^cxs_[A-Za-z0-9_-]{30,}$/.test(s)) return;
+    try {
+      if (p.get("account") === "operator") localStorage.setItem(ADMIN_KEY, s);
+      else { localStorage.setItem(TOKEN_KEY, s); localStorage.removeItem(ADMIN_KEY); }   // the portal prefers the operator's token: it is not theirs
+    } catch (e) {}
+  })();
+  // Why the sign-in just tried did not go through; said once (`peek`: ask without using it up).
+  function signinError(peek) { const m = signinProblem; if (!peek) signinProblem = ""; return m; }
+  // Signed in to the other kind of account than the page is for ("operator" on a customer's page, "customer" on the operator's)?
+  function signedInAs(kind) { try { return (localStorage.getItem(kind === "operator" ? ADMIN_KEY : TOKEN_KEY) || "").startsWith("cxs_"); } catch (e) { return false; } }
 
   function token() { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } }
   function setToken(t) { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
@@ -35,6 +57,121 @@
     }
     return data;
   }
+
+  // ---- signing in and out
+  let ssoAsked = null;
+  function sso() { return ssoAsked || (ssoAsked = api("/auth/config", { token: "" }).catch(() => ({ sso: false }))); }
+  /* For a sign-in card: the "Sign in with ..." button, shown when single sign-on is set up on this server, above the key
+     form (`other` says what that form is: "or use a customer key"). `next`: the page to come back to, without the prefix. */
+  function signInWith(next, other) {
+    const box = h("div", { class: "sso", hidden: true });
+    sso().then((c) => {
+      if (!c || !c.sso) return;
+      box.hidden = false;
+      box.append(h("a", { class: "btn primary", href: BASE + "/auth/login?next=" + encodeURIComponent(next) }, "Sign in with " + c.name), h("div", { class: "or" }, other || "or use a key"));
+    });
+    return box;
+  }
+  // A session is ended on the server; a key or a token is only forgotten by this browser (the caller clears it).
+  async function signOut(t) { if (t && t.startsWith("cxs_")) { try { await api("/auth/logout", { method: "POST", token: t }); } catch (e) {} } }
+  function actorName(a) {   // who did it, as the audit log names them, in words
+    if (!a) return "";
+    const door = /^(mcp|a2a):/.exec(a);   // a decision that came in through an assistant or an orchestrator
+    if (door) return actorName(a.slice(door[0].length)) + " over " + door[1].toUpperCase();
+    if (a.startsWith("user:")) return a.slice(5);
+    if (a.startsWith("key:")) return "Key " + a.slice(4);
+    if (a.startsWith("customer:")) return "The account's key";   // as decisions were recorded before a key was named by its prefix
+    if (a.startsWith("cli")) return "Command line" + (a.length > 4 ? " (" + a.slice(4) + ")" : "");
+    if (a.startsWith("config:")) return "Server setting " + a.slice(7);
+    return { "operator-token": "Operator token", local: "Local caller, on the server", admin: "Operator", operator: "Operator", anonymous: "Not signed in" }[a] || a;
+  }
+
+  /* The people of an account: who may sign in and what each may do. `path` is the collection (the operator's view of a
+     customer, the operator's own staff, or an owner's own account); `api` is the page's API function; `role` is the
+     role offered for a new person, `first` the one offered while the account has nobody. */
+  function people(opts) {
+    const call = opts.api || api, box = h("div", { class: "people stack" }, h("p", { class: "muted small" }, "Loading…"));
+    async function load() {
+      let data;
+      try { data = await call(opts.path); } catch (e) { clear(box).append(h("div", { class: "notice warn small" }, e.message)); return; }
+      const roles = data.roles || [], users = data.users || [];
+      const pick = (value, onchange, label) => h("select", { onchange, "aria-label": label || "Role" }, roles.map((r) => h("option", { value: r.role, selected: r.role === value }, r.role)));
+      const act = async (fn, done) => { try { await fn(); if (done) toast(done); } catch (e) { toast(e.message, 6000); } load(); };
+      const one = (u) => opts.path + "/" + encodeURIComponent(u.id);
+      const email = h("input", { type: "email", required: true, autocomplete: "off", placeholder: "person@company.com" });
+      const name = h("input", { type: "text", autocomplete: "off", placeholder: "Optional" });
+      const role = pick((!users.length && opts.first) || opts.role || (roles[0] || {}).role);   // an account's first person is usually its owner
+      clear(box).append(h("div", { class: "stack" },
+        data.sso === false ? h("div", { class: "notice warn small" }, "Single sign-on is not set up on this server yet, so nobody can sign in. People added here can, once it is.") : null,
+        (data.named_admins || []).length ? h("p", { class: "small muted" }, "Let in as admin on their first sign-in (CAF_OIDC_ADMINS): " + data.named_admins.join(", ") + ".") : null,
+        users.length ? h("table", null, h("thead", null, h("tr", null, h("th", null, "Person"), h("th", null, "Role"), h("th", null, "Status"), h("th", null, "Last sign-in"), h("th", null, ""))),
+          h("tbody", null, users.map((u) => h("tr", null,
+            h("td", null, h("strong", null, u.name || u.email), u.name ? h("div", { class: "xs muted" }, u.email) : null),
+            h("td", null, pick(u.role, (e) => act(() => call(one(u), { method: "PATCH", body: { role: e.target.value } }), u.email + " is now " + e.target.value), "Role of " + u.email)),
+            h("td", null, h("span", { class: "chip " + (u.status === "active" ? "good" : "warn") }, u.status)),
+            h("td", { class: "small muted" }, when(u.last_login_at) || "Never"),
+            h("td", null, h("div", { class: "row", style: "gap:6px;flex-wrap:nowrap" },
+              h("button", { class: "btn sm", type: "button", onclick: () => act(() => call(one(u), { method: "PATCH", body: { status: u.status === "active" ? "suspended" : "active" } }), u.email + (u.status === "active" ? " is suspended" : " can sign in again")) }, u.status === "active" ? "Suspend" : "Restore"),
+              h("button", { class: "btn sm ghost", type: "button", onclick: () => { if (window.confirm("Remove " + u.email + "? They will no longer be able to sign in.")) act(() => call(one(u), { method: "DELETE" }), "Removed " + u.email); } }, "Remove"))))))) :
+          h("p", { class: "muted small" }, opts.empty || "Nobody yet. Add the first person below."),
+        h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); const who = email.value.trim(); act(() => call(opts.path, { method: "POST", body: { email: who, name: name.value.trim(), role: role.value } }), "Added " + who); } },
+          h("label", { class: "f grow" }, "E-mail, as their sign-in has it", email), h("label", { class: "f" }, "Name", name), h("label", { class: "f" }, "Role", role),
+          h("button", { class: "btn primary", type: "submit" }, "Add person")),
+        h("dl", { class: "kv small" }, roles.map((r) => [h("dt", null, r.role), h("dd", null, r.says)]))));
+    }
+    load();
+    return box;
+  }
+
+  /* The audit log: who changed what, newest first. `path` is the operator's log (with `accounts: true` it shows whose
+     account each entry is on, and offers the check of the chain at `verify`) or an owner's view of their own account. */
+  const ACTIONS = { "customer.created": "Account created", "customer.updated": "Account changed", "policy.saved": "Policy saved", "key.issued": "Key issued", "key.revoked": "Key revoked",
+    "subscriptions.set": "Subscriptions set", "user.added": "Person added", "user.updated": "Person changed", "user.removed": "Person removed", "signin.ok": "Signed in",
+    "signin.refused": "Sign-in refused", "signout": "Signed out", "approval.decided": "Held action decided", "approval.refused": "Decision refused", "flow.saved": "Flow saved",
+    "flow.published": "Flow published", "flow.unpublished": "Flow unpublished", "flow.deleted": "Flow deleted", "request.status": "Access request updated",
+    "agents.checked": "Agents checked", "agent.made": "Agent made", "agent.removed": "Agent removed", "workspace.saved": "Workspace saved", "workspace.cleared": "Workspace cleared" };
+  function auditDetail(d) {
+    return Object.entries(d || {}).map(([k, v]) => {
+      if (v && typeof v === "object" && !Array.isArray(v) && "from" in v && "to" in v) return k + ": " + v.from + " to " + v.to;
+      if (Array.isArray(v)) return k + ": " + v.join(", ");
+      if (v && typeof v === "object") return k + ": " + Object.entries(v).map(([a, b]) => a + " " + b).join(", ");
+      return k + ": " + v;
+    }).join("; ");
+  }
+  function auditLog(opts) {
+    const call = opts.api || api, rows = h("tbody"), more = h("button", { class: "btn sm", type: "button", hidden: true }, "Older entries"), state = h("p", { class: "muted small" }, "Loading…");
+    const kind = h("select", { "aria-label": "Kind of entry", onchange: () => load(true) }, [["", "Everything"], ["policy", "Policies and systems"], ["user", "People"], ["key", "Keys"], ["subscriptions", "Subscriptions"],
+      ["customer", "Accounts"], ["approval", "Decisions on held actions"], ["signin", "Sign-ins"], ["flow", "Flows"]].map(([v, t]) => h("option", { value: v }, t)));
+    const checked = h("span", { class: "small" });
+    let last = null;
+    async function load(fresh) {
+      if (fresh) { clear(rows); last = null; }
+      const q = new URLSearchParams({ limit: "50" });
+      if (kind.value) q.set("action", kind.value);
+      if (opts.customer) q.set("customer", opts.customer);
+      if (last) q.set("before", String(last));
+      let entries;
+      try { entries = (await call(opts.path + "?" + q)).entries; } catch (e) { state.textContent = e.message; state.hidden = false; return; }
+      entries.forEach((e) => rows.append(h("tr", null, h("td", { class: "small muted", style: "white-space:nowrap" }, when(e.ts)), h("td", { class: "small" }, actorName(e.actor), e.ip ? h("div", { class: "xs muted mono" }, e.ip) : null),
+        h("td", null, h("span", { class: "what" }, ACTIONS[e.action] || e.action), h("div", { class: "xs muted mono" }, e.target)),
+        opts.accounts ? h("td", { class: "small mono" }, e.customer_id || "") : null, h("td", { class: "small" }, auditDetail(e.detail)))));
+      if (entries.length) last = entries[entries.length - 1].id;
+      more.hidden = entries.length < 50;
+      state.hidden = rows.childElementCount > 0; state.textContent = "Nothing recorded" + (kind.value ? " of this kind." : " yet.");
+    }
+    more.addEventListener("click", () => load(false));
+    load(true);
+    return h("div", { class: "audit stack" },
+      h("div", { class: "row" }, h("label", { class: "f" }, "Show", kind),
+        opts.verify ? h("button", { class: "btn sm right", type: "button", title: "Every entry carries the hash of the one before it: an entry that was changed or removed shows", onclick: async () => {
+          try { const v = await call(opts.verify); clear(checked).append(h("span", { class: "chip " + (v.ok ? "good" : "bad") }, v.ok ? "Intact: " + v.entries + " entries" : "Broken at entry " + v.broken_at + ": " + v.problem)); }
+          catch (e) { checked.textContent = e.message; } } }, "Check the log") : null, checked),
+      h("table", null, h("thead", null, h("tr", null, h("th", null, "When"), h("th", null, "Who"), h("th", null, "What"), opts.accounts ? h("th", null, "Account") : null, h("th", null, "Details"))), rows),
+      state, h("div", null, more));
+  }
+
+  // An API refusal that no page handled (a role that may not do this, a session that has ended) is said, not swallowed.
+  window.addEventListener("unhandledrejection", (e) => { const r = e.reason; if (r && r.status && r.message) { e.preventDefault(); toast(r.message, 6000); } });
 
   function h(tag, attrs, ...children) {
     const el = document.createElement(tag);
@@ -113,5 +250,6 @@
       h("a", { href: BASE + "/docs" }, "API reference"), h("a", { href: BASE + "/.well-known/agent-card.json" }, "A2A agent card"),
       h("a", { href: BASE + "/mcp" }, "MCP endpoint")));
   }
-  window.Shop = { BASE, api, token, setToken, theme, setTheme, h, $, $$, clear, toast, money, num, when, catClass, catColor, tierLabel, param, pathTail, copy, topbar, footer, themeIcon };
+  window.Shop = { BASE, api, token, setToken, theme, setTheme, h, $, $$, clear, toast, money, num, when, catClass, catColor, tierLabel, param, pathTail, copy, topbar, footer, themeIcon,
+    sso, signInWith, signOut, signinError, signedInAs, actorName, people, auditLog };
 })();
