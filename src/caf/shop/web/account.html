@@ -84,7 +84,9 @@
               h("dt", null, "Websites"), h("dd", null, (me.policy.reach.websites || []).join(", ") || "any public site"),
               h("dt", null, "Approvals"), h("dd", null, (me.policy.actions.need_approval || []).join(", ")),
               h("dt", null, "Decided by"), h("dd", null, me.policy.actions.approvers_only ? (me.policy.actions.approvers || []).join(", ") + " only, signed in" : "your key, or your people whose role approves"),
-              h("dt", null, "Limits"), h("dd", null, [me.policy.limits.runs_per_day && me.policy.limits.runs_per_day + " runs/day", me.policy.limits.tokens_per_month && num(me.policy.limits.tokens_per_month) + " tokens/month"].filter(Boolean).join(", ") || "none")),
+              h("dt", null, "Limits"), h("dd", null, [me.policy.limits.runs_per_day && me.policy.limits.runs_per_day + " runs/day", me.policy.limits.tokens_per_month && num(me.policy.limits.tokens_per_month) + " tokens/month",
+                me.policy.limits.spend_per_month && Shop.spend(me.policy.limits.spend_per_month, (me.budget || {}).currency) + "/month", me.policy.limits.spend_per_run && Shop.spend(me.policy.limits.spend_per_run, (me.budget || {}).currency) + "/run"].filter(Boolean).join(", ") || "none"),
+              h("dt", null, "Runs kept"), h("dd", { "data-kept": (me.retention || {}).days || 0 }, (me.retention || {}).days ? me.retention.days + " days, then their files and records are removed" + (me.retention.set_by === "server" ? " (this server's setting)" : "") : "until removed by hand")),
             h("p", { class: "xs muted" }, "Policy version " + me.policy.version + (me.policy.signed_by ? ", signed by " + me.policy.signed_by : "") + ". Ask your Coforge contact to change it.")),
           h("div", { class: "panel stack" }, h("h4", null, "Your systems"),
             h("div", { class: "stack", style: "gap:4px" }, (me.systems || []).filter(s => s.group === "yours" || s.connected).map(s => { const [label, tone] = SERVES[s.serves] || [s.serves, ""];

@@ -287,6 +287,7 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
                 "entitled_agents": sorted(shop.entitled_agents(c)), "entitled_playbooks": shop.entitled_flows(c),
                 "entitled_flows": shop.entitled_flows(c), "warning": shop.model_warning(c),
                 "keys": shop.store.list_keys(customer_id), "usage": shop.store.usage_summary(customer_id), "budget": shop.budget_view(c),
+                "retention": shop.retention(customer_id),
                 "recent": shop.store.recent_usage(customer_id, 30), "connection": shop.connection_info(c, str(request.base_url).rstrip("/")),
                 "systems": shop.systems_view(c)}
 

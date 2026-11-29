@@ -184,6 +184,12 @@ class ShopService:
                 raise ShopError(f"monthly spend cap reached ({money(spent, currency)} spent on model calls this month; the cap in your "
                                 f"policy is {money(pol.limits.spend_per_month, currency)})", 429)
 
+    def retention(self, customer_id: str) -> dict[str, Any]:
+        """How long the account's runs are kept and who said so (caf.shop.lifecycle)."""
+        from . import lifecycle
+
+        return lifecycle.retention(self, customer_id)
+
     # ------------------------------------------------------------------------------- money
     @property
     def currency(self) -> str:
@@ -829,7 +835,7 @@ class ShopService:
                 "entitled_playbooks": flows, "entitled_flows": flows,
                 "flows": [self.flow_listing(f) for f in self.flows() if f.id in flows], "policy": pol.redacted(),
                 "usage": self.store.usage_summary(customer["id"]), "recent": self.store.recent_usage(customer["id"], 20),
-                "budget": self.budget_view(customer, pol),
+                "budget": self.budget_view(customer, pol), "retention": self.retention(customer["id"]),
                 "last_check": customer.get("last_check"), "connection": self.connection_info(customer, base_url),
                 "systems": self.systems_view(customer), "keys": self.store.list_keys(customer["id"])}
 

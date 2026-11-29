@@ -1,0 +1,56 @@
+# The test suite on a clean machine, on the offline model: no key is needed and no model call is made.
+#
+# It runs only when somebody starts it (Actions → tests → Run workflow, or `gh workflow run tests`). Nothing runs on a
+# push or a pull request, so it uses Actions minutes only when asked to. To run it on every push to main, add
+#   push: {branches: [main]}
+# under `on:`.
+name: tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      python:
+        description: Python version
+        default: "3.12"
+      select:
+        description: What to run (a pytest expression, a file, or empty for the whole suite)
+        default: ""
+      browser:
+        description: Install a browser too (the accessibility, heatmap and variation agents' tests are skipped without one)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CAF_LLM_PROVIDER: offline
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python }}
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[anthropic,openai,mcp,dev]"
+      - name: Install a browser
+        if: ${{ inputs.browser }}
+        run: |
+          python -m pip install -e ".[browser]"
+          python -m playwright install --with-deps chromium
+      - name: Tests
+        env:
+          SELECT: ${{ inputs.select }}   # through the environment: what somebody types is never part of the script
+        run: python -m pytest -q $SELECT
+      - name: Agents declare what the standard asks
+        if: ${{ inputs.select == '' }}
+        run: caf agents audit

@@ -293,12 +293,29 @@ Stop-Service CXNovaAgentShop        # the service holds the files pip replaces
 .\deploy\windows\service.ps1 -Restart
 ```
 
+## Backups and how long runs are kept
+
+```powershell
+.venv\Scripts\caf data where                       # what is kept, where, how much, and for how long
+.venv\Scripts\caf data backup D:\backups           # a consistent copy, safe to take while the service runs
+.venv\Scripts\caf data prune                       # what retention would remove now; --yes removes it
+```
+
+A backup folder holds `data\` and `runs\` as they were, each database copied through SQLite's own backup and
+checked. Schedule it in Task Scheduler (daily, under the service account) and keep the folder off the VM's disk.
+`.env` is not in it: without `CAF_SECRET_KEY` the credentials in a restored policy cannot be read.
+
+Run files are kept for good unless `CAF_KEEP_RUN_FILES_DAYS` is set in `.env`, or an account's policy sets
+`data.keep_run_records_days`. Runs past their days go when the service starts and once a day while it is up, so an
+update is also a clean-up. Exporting and erasing an account, restoring a backup, and what the layer does and does not
+do for GDPR and the DPDP Act: [DATA.md](DATA.md).
+
 ## Where things are
 
 | | |
 | --- | --- |
 | Settings and secrets | `.env` (never committed) |
-| Customers, keys, subscriptions, usage, people, sessions, the audit log | `data\shop.db` (SQLite; back it up with the VM) |
+| Customers, keys, subscriptions, usage, people, sessions, the audit log | `data\shop.db` (SQLite; `caf data backup` copies it safely) |
 | Run state: checkpoints, status, approval decisions | `data\orchestrator.db` (SQLite; runs survive a service restart, see below) |
 | Run artifacts and traces | `runs\<run-id>\` |
 | Service logs | `logs\service.log` |

@@ -330,6 +330,54 @@ class ShopStore:
             row = db.execute("SELECT customer_id FROM runs WHERE run_id=?", (run_id,)).fetchone()
         return row["customer_id"] if row else None
 
+    def forget_run(self, run_id: str) -> None:
+        """Drop the record of whose run this was (its files are gone: caf.shop.lifecycle). Its lines on the meter stay."""
+        with self._db() as db:
+            db.execute("DELETE FROM runs WHERE run_id=?", (run_id,))
+
+    # ------------------------------------------------------------------------------- an account's records as a whole
+    @staticmethod
+    def _tables(db: sqlite3.Connection) -> set[str]:
+        return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+    def counts(self) -> dict[str, int]:
+        """How many of each record there are (figures for the inventory; no content)."""
+        names = {"customers": "customers", "keys": "api_keys", "run_records": "runs", "usage_rows": "usage", "alerts": "alerts",
+                 "people": "users", "audit_entries": "audit"}
+        with self._db() as db:
+            have = self._tables(db)
+            return {label: int(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) if table in have else 0 for label, table in names.items()}
+
+    def account_rows(self, customer_id: str) -> dict[str, list[dict[str, Any]]]:
+        """Everything the records hold on one account, as rows: for an export, and to say what an erasure will remove.
+        A key is never in it (only its hash is kept), nor a session's token."""
+        selects = {"runs": ("runs", "run_id,surface,created_at", "created_at"),
+                   "usage": ("usage", "*", "id"), "alerts": ("alerts", "*", "id"),
+                   "subscriptions": ("subscriptions", "kind,item_id,starts_at,ends_at,status,created_at", "id"),
+                   "keys": ("api_keys", "id,prefix,label,created_at,last_used_at,revoked_at", "created_at"),
+                   "people": ("users", "id,email,name,role,status,created_at,updated_at,last_login_at", "created_at"),
+                   "audit": ("audit", "id,ts,actor,action,target,detail,ip", "id")}
+        out: dict[str, list[dict[str, Any]]] = {}
+        with self._db() as db:
+            have = self._tables(db)
+            for name, (table, columns, order) in selects.items():
+                out[name] = [dict(r) for r in db.execute(f"SELECT {columns} FROM {table} WHERE customer_id=? ORDER BY {order}",
+                                                         (customer_id,))] if table in have else []
+        return out
+
+    def erase_account(self, customer_id: str, *, keep_usage: bool = False) -> None:
+        """Remove an account's records in one step: its people and their sessions, keys, subscriptions, alerts, the
+        records of its runs, its lines on the meter (unless kept) and the account itself. The audit log is not touched."""
+        with self._db(write=True) as db:
+            have = self._tables(db)
+            if {"users", "sessions"} <= have:
+                db.execute("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE customer_id=?)", (customer_id,))
+            if "users" in have:
+                db.execute("DELETE FROM users WHERE customer_id=?", (customer_id,))
+            for table in ("api_keys", "subscriptions", "alerts", "runs") + (() if keep_usage else ("usage",)):
+                db.execute(f"DELETE FROM {table} WHERE customer_id=?", (customer_id,))
+            db.execute("DELETE FROM customers WHERE id=?", (customer_id,))
+
     def record_usage(self, *, customer_id: str, run_id: str, agent_id: str, surface: str, run_mode: str, status: str,
                      metrics: dict[str, Any] | None = None, agent_version: str = "", provider: str = "", step_id: str = "") -> bool:
         """One usage row. With a step_id (a step of an orchestrated run) the row is written once per (run, step): a

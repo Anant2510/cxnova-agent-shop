@@ -75,8 +75,11 @@ class ModelPolicy(BaseModel):
 
 class DataPolicy(BaseModel):
     mask_before_model: list[str] = Field(default_factory=list, description="email, phone, policy_number, card_number, iban")
-    keep_run_records_days: int | None = None
-    provider_training: str = "forbidden"
+    keep_run_records_days: int | None = Field(default=None, ge=1, description="How long the account's runs are kept: their files, their "
+                                              "place in the run index and the record of whose they were are removed after this many days "
+                                              "(a run still open is never removed). Unset: the server's setting (orchestrator.keep_files_days)")
+    provider_training: str = Field(default="forbidden", description="A statement of what the account agreed with its model provider. Nothing "
+                                   "here enforces it: it is the provider's contract that does")
 
     @field_validator("mask_before_model")
     @classmethod

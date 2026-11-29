@@ -636,6 +636,107 @@ def cmd_shop(args: argparse.Namespace) -> int:
     return 2
 
 
+def _size(n: int) -> str:
+    for unit, step in (("GB", 1 << 30), ("MB", 1 << 20), ("kB", 1 << 10)):
+        if n >= step:
+            return f"{n / step:.1f} {unit}"
+    return f"{n} B"
+
+
+def cmd_data(args: argparse.Namespace) -> int:
+    """caf data ...: what is kept and where, retention, an account's export and erasure, backup (caf.shop.lifecycle)."""
+    from .config import get_settings
+    from .orchestrator import Orchestrator
+    from .shop import ShopError, get_shop, lifecycle
+
+    settings = get_settings()
+    shop = get_shop(settings)
+    what = args.data_cmd
+    try:
+        if what == "backup":   # copies files and asks SQLite for consistent copies: it needs no run index
+            done = lifecycle.backup(settings, args.folder, runs=not args.no_runs)
+            if args.json:
+                print(json.dumps(done, indent=2, default=str))
+            else:
+                print(f"backup in {done['folder']}: {len(done['databases'])} database(s), {done['files']} file(s), {_size(done['bytes'])}")
+                for db in done["databases"]:
+                    print(f"  {db['file']:<50} {_size(db['bytes']):>10}  check: {db['check']}")
+                for missed in done.get("not_copied", []):
+                    print(f"  NOT COPIED {missed}")
+                print("The keys in .env are not in it. Without CAF_SECRET_KEY the credentials in a restored policy cannot be read.")
+            return 0 if done["ok"] else 1
+        orch = Orchestrator(settings)
+        if what == "where":
+            inv = lifecycle.inventory(shop, orch)
+            if args.json:
+                print(json.dumps(inv, indent=2, default=str))
+                return 0
+            rec, runs = inv["records"], inv["runs"]
+            keep = f"{inv['server_keep_files_days']} days" if inv["server_keep_files_days"] else "for good"
+            print(f"records   {inv['data_dir']}")
+            print(f"  shop.db {_size(rec['shop_db_bytes'])}: {rec['customers']} accounts, {rec['keys']} keys, {rec['people']} people, "
+                  f"{rec['usage_rows']} usage lines, {rec['audit_entries']} audit entries, {rec['alerts']} alerts")
+            print(f"  orchestrator.db {_size(rec['orchestrator_db_bytes'])}: runs leave the index after {inv['store_keep_runs_days']:g} days")
+            print(f"run files {inv['runs_dir']}")
+            print(f"  {runs['folders']} runs, {_size(runs['bytes'])}" + (f", the oldest from {runs['oldest'][:10]}" if runs["oldest"] else "")
+                  + f"; kept {keep} unless an account's policy says otherwise")
+            rows = [{**inv["operator"], "name": "(the operator's own runs)", "keep_set_by": "server" if inv["server_keep_files_days"] else None}] + inv["accounts"] \
+                + [{**r, "name": "(an account that is gone)", "keep_days": inv["server_keep_files_days"], "keep_set_by": None} for r in inv["no_account"]]
+            for r in rows:
+                kept = f"{r['keep_days']} days ({r['keep_set_by']})" if r.get("keep_days") else "for good"
+                extra = sum(r.get(k, 0) for k in ("kept_between_runs_bytes", "workspace_bytes", "docuinsights_bytes"))
+                print(f"  {r['customer_id'] or '-':<24} {r['runs']:>5} runs {_size(r['bytes']):>10}  kept {kept:<22}"
+                      + (f" oldest {r['oldest'][:10]}" if r.get("oldest") else "") + (f"  + {_size(extra)} of its own files" if extra else "")
+                      + f"  {r['name']}")
+            return 0
+        if what == "prune":
+            done = lifecycle.prune(shop, orchestrator=orch, older_than_days=args.older_than, customer_id=args.customer, dry_run=not args.yes)
+            if args.json:
+                print(json.dumps(done, indent=2, default=str))
+                return 0
+            verb = "removed" if args.yes else "would remove"
+            for r in done["removed"][:50]:
+                print(f"  {r['run_id']:<44} {r['customer_id'] or '-':<20} from {r['started'][:10]}  {_size(r['bytes']):>10}  (kept {r['kept_days']} days)")
+            if len(done["removed"]) > 50:
+                print(f"  ... and {len(done['removed']) - 50} more")
+            print(f"{verb} {done['runs']} run(s), {_size(done['bytes'])}"
+                  + (f"; {done['kept_open']} past their days are still open and stay" if done["kept_open"] else "")
+                  + ("" if args.yes or not done["runs"] else ". Nothing was removed: add --yes to remove them."))
+            if not done["runs"] and not args.older_than and not lifecycle.server_days(settings):
+                print("No retention is set on the server (orchestrator.keep_files_days), so only accounts whose policy sets "
+                      "data.keep_run_records_days are pruned. --older-than DAYS prunes by one number, this once.")
+            return 0
+        if what == "export":
+            done = lifecycle.export_account(shop, args.customer_id, args.out, orchestrator=orch)
+            if args.json:
+                print(json.dumps(done, indent=2, default=str))
+            else:
+                print(f"exported {args.customer_id} to {done['file']} ({_size(done['bytes'])}): {done['runs']} run(s) with {done['run_files']} file(s), "
+                      f"{done['usage']} usage line(s), {done['audit']} audit entr{'y' if done['audit'] == 1 else 'ies'}, {done['people']} "
+                      f"{'person' if done['people'] == 1 else 'people'}. It holds the account's content: treat it as you treat that.")
+            return 0
+        if what == "erase":
+            done = lifecycle.erase_account(shop, args.customer_id, orchestrator=orch, keep_usage=args.keep_usage, dry_run=not args.yes)
+            if args.json:
+                print(json.dumps(done, indent=2, default=str))
+                return 0
+            print(f"{'erased' if args.yes else 'would erase'} {done['customer_id']} ({done['name']}): {done['run_folders']} run folder(s) and its own "
+                  f"files ({_size(done['bytes'])}), {done['runs']} run record(s), {done['people']} "
+                  f"{'person' if done['people'] == 1 else 'people'}, {done['keys']} key(s), {done['subscriptions']} subscription(s), "
+                  + (f"{done['usage']} usage line(s)" if not args.keep_usage else f"no usage line ({done['usage_kept']} kept)"))
+            print(f"The audit log keeps its {done['audit_entries_kept']} entr{'y' if done['audit_entries_kept'] == 1 else 'ies'} on the account"
+                  + (" and now says that it was erased." if args.yes else "."))
+            for left in done.get("left_behind", []):
+                print(f"  LEFT BEHIND (remove by hand): {left}")
+            if not args.yes:
+                print("Nothing was removed. This cannot be undone: export the account first (caf data export), then add --yes.")
+            return 1 if done.get("left_behind") else 0
+    except ShopError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.stderr.isatty():  # live progress lines (which model is working on what) for interactive runs
         os.environ.setdefault("CAF_PROGRESS", "1")
@@ -733,6 +834,21 @@ def main(argv: list[str] | None = None) -> int:
     r = fs.add_parser("clone", help="copy a flow (built-in ones too) into an editable draft"); r.add_argument("flow_id"); r.add_argument("new_id"); r.add_argument("--name")
     r = fs.add_parser("delete"); r.add_argument("flow_id")
     r = fs.add_parser("test", help="run the flow once with sample inputs"); r.add_argument("flow_id"); r.add_argument("--customer", help="on this customer's model")
+    p = sub.add_parser("data", help="what is kept and where, retention, an account's export and erasure, backup")
+    ds = p.add_subparsers(dest="data_cmd", required=True)
+    q = ds.add_parser("where", help="what is kept, where, how much, and for how long"); q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_data)
+    q = ds.add_parser("prune", help="remove runs past their retention; shows what would go unless --yes")
+    q.add_argument("--older-than", type=int, metavar="DAYS", help="this once, remove runs older than DAYS whatever the retention says")
+    q.add_argument("--customer", help="only this account's runs"); q.add_argument("--yes", action="store_true", help="remove them")
+    q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_data)
+    q = ds.add_parser("export", help="everything held about one account, as one zip"); q.add_argument("customer_id")
+    q.add_argument("out", help="a .zip file, or a folder to write it in"); q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_data)
+    q = ds.add_parser("erase", help="remove everything held about one account; shows what would go unless --yes"); q.add_argument("customer_id")
+    q.add_argument("--keep-usage", action="store_true", help="leave the account's lines on the usage meter (what an invoice rests on)")
+    q.add_argument("--yes", action="store_true", help="erase it: this cannot be undone"); q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_data)
+    q = ds.add_parser("backup", help="a consistent copy of the records and the files, safe to take while the service runs")
+    q.add_argument("folder", help="where to make the backup folder (outside the data it copies)")
+    q.add_argument("--no-runs", action="store_true", help="the records only, without the run files"); q.add_argument("--json", action="store_true"); q.set_defaults(fn=cmd_data)
     args = parser.parse_args(argv)
     try:
         return int(args.fn(args) or 0)

@@ -21,7 +21,8 @@ models:
 
 data:
   mask_before_model: [email, phone, policy_number]   # also: card_number, iban
-  keep_run_records_days: 30
+  keep_run_records_days: 30                 # the account's runs (their files and records) are removed after this many days;
+  #                                         # a run still open never is. Unset: the server's setting (CAF_KEEP_RUN_FILES_DAYS)
   provider_training: forbidden
 
 reach:

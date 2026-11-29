@@ -24,6 +24,7 @@ import json
 import logging
 import mimetypes
 import os
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -291,13 +292,33 @@ def create_app() -> FastAPI:
     except Exception as exc:  # MCP SDK missing or incompatible: the REST API still works
         mcp_error = repr(exc)
 
+    closing = threading.Event()
+
+    def housekeeping() -> None:
+        """Runs past their retention go when the service starts and once a day while it is up (caf.shop.lifecycle)."""
+        from ..shop import lifecycle
+
+        while True:
+            try:
+                done = lifecycle.prune(shop, orchestrator=orch, dry_run=False)
+                if done["runs"]:
+                    logging.getLogger("caf.api").info("retention: removed %d run(s) past their days, %d bytes", done["runs"], done["bytes"])
+            except Exception as exc:  # noqa: BLE001 - housekeeping never stops the service
+                logging.getLogger("caf.api").warning("retention did not run: %r", exc)
+            if closing.wait(24 * 3600):
+                return
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        if mcp_app is not None:  # the MCP session manager needs its own lifespan (task group)
-            async with mcp_app.router.lifespan_context(mcp_app):
+        threading.Thread(target=housekeeping, daemon=True, name="caf-housekeeping").start()
+        try:
+            if mcp_app is not None:  # the MCP session manager needs its own lifespan (task group)
+                async with mcp_app.router.lifespan_context(mcp_app):
+                    yield
+            else:
                 yield
-        else:
-            yield
+        finally:
+            closing.set()
 
     shop = get_shop(settings)
     app = FastAPI(title=PRODUCT.name, version=__version__, lifespan=lifespan,

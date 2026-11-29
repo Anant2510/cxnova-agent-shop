@@ -225,6 +225,10 @@ orchestrator:
   # restart keeps finished runs viewable, held actions approvable and cut-off runs resumable; memory loses them on restart.
   run_store: ${CAF_RUN_STORE:-sqlite}           # sqlite | memory
   keep_runs_days: ${CAF_KEEP_RUNS_DAYS:-30}     # settled runs older than this are pruned from the store at start-up
+  # A run's files (runs/<id>/: its trace and what its agents produced) are kept for good unless a number of days is set
+  # here. A customer's policy can set its own (data.keep_run_records_days). Runs past their days go at start-up and once a
+  # day after it, with their place in the store; `caf data prune` shows what would go. docs/DATA.md
+  keep_files_days: ${CAF_KEEP_RUN_FILES_DAYS:-0}
   stall_after_s: 60                             # a run whose process stopped beating this long ago is "stalled" (continuable)
   # REST / MCP / A2A runs execute on a worker pool, not on the HTTP request. A call waits up to run_wait_s for the run to
   # settle; a longer run answers 202 with the run so far, and the caller follows it with GET /runs/{id} (MCP: get_run;
