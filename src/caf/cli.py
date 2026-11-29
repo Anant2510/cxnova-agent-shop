@@ -602,17 +602,30 @@ def cmd_shop(args: argparse.Namespace) -> int:
             return 0 if report["passed"] == report["total"] else 1
         if what == "usage":
             summary = store.usage_summary(args.customer_id, args.month)
+            budget = shop.budget_view(store.get_customer(args.customer_id)) if args.customer_id and not args.month else None
             if args.json:
-                print(json.dumps(summary, indent=2, default=str))
+                print(json.dumps({**summary, **({"budget": budget} if budget else {})}, indent=2, default=str))
                 return 0
             from .core.pricing import money
 
+            cur = shop.currency
+            each = summary["totals"].get("cost_per_ok_run")
             print(f"usage {summary['month']}" + (f" for {args.customer_id}" if args.customer_id else "") + f": {summary['totals']['runs']} runs, "
                   f"{summary['totals']['llm_calls']} model calls, {summary['totals']['input_tokens']} in / {summary['totals']['output_tokens']} out tokens, "
-                  f"{money(summary['totals'].get('cost_usd'))}")
+                  f"{money(summary['totals'].get('cost_usd'), cur)}" + (f", {money(each, cur)} for each run that worked" if each else ""))
             for line in summary["lines"]:
-                print(f"  {line['customer_id']:<20} {line['agent_id']:<32} {line['runs']:>4} runs  {line['ok_runs']:>4} ok  "
-                      f"{line['input_tokens'] or 0:>8} in {line['output_tokens'] or 0:>8} out  {money(line.get('cost_usd')):>10}")
+                per = line.get("cost_per_ok_run")
+                print(f"  {line['customer_id']:<20} {line['agent_id']:<32} {line['runs']:>4} runs  {line['ok_runs']:>4} worked  "
+                      f"{line['input_tokens'] or 0:>8} in {line['output_tokens'] or 0:>8} out  {money(line.get('cost_usd'), cur):>10}"
+                      + (f"  {money(per, cur):>9} each" if per else ""))
+            if budget and (budget["spend_per_month"] or budget["spend_per_run"]):
+                if budget["spend_per_month"]:
+                    print(f"budget: {money(budget['spent'], cur)} of {money(budget['spend_per_month'], cur)} spent this month ({budget['share']:.0%})"
+                          + ("; the cap is reached: no run starts" if budget["share"] >= 1 else ""))
+                if budget["spend_per_run"]:
+                    print(f"budget: one run stops calling the model at {money(budget['spend_per_run'], cur)}")
+                for alert in reversed(budget["alerts"]):
+                    print(f"  passed {alert['level']:.0%} of the month's cap on {alert['ts'][:10]}")
             return 0
     except ShopError as exc:
         print(f"error: {exc}", file=sys.stderr)

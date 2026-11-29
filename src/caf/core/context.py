@@ -203,7 +203,13 @@ class RunContext:
         settings = settings or get_settings()
         run_id = validate_run_id(run_id or new_run_id())  # run ids name folders under runs/
         tracer = Tracer(run_id, settings.runs_dir / run_id / "trace.jsonl")
-        llm = llm or LLM(settings.llm, tracer=tracer)
+        if llm is None:
+            llm = LLM(settings.llm, tracer=tracer)
+            cap = settings.llm.run_cap()
+            if cap:   # the server's own cap on one run; a customer's policy can set a lower one (caf.shop)
+                from .budget import Budget
+
+                llm.budget = Budget(per_run=cap, currency=llm.pricing.currency)
         if llm.tracer is None:
             llm.tracer = tracer
         hub = ConnectorHub(settings, llm=llm)

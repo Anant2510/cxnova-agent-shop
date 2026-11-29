@@ -55,4 +55,8 @@ actions:
 limits:
   runs_per_day: 500
   tokens_per_month: 20000000
-  model_spend_per_month_usd: 2000            # informative: the provider bills the customer; the shop meters tokens
+  spend_per_month: 400                       # a cap, in the price table's currency (llm.pricing): no run starts once the month's
+  #                                          # metered model spend has reached it, and a run under way stops calling the model
+  spend_per_run: 5                           # one run stops calling the model once it has spent this
+  alert_at: [0.5, 0.8, 1.0]                  # shares of spend_per_month at which the account is told, each once a month
+  model_spend_per_month_usd: 2000            # informative: what the customer expects its own provider to bill; nothing is enforced on it

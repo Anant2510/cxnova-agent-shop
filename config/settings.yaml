@@ -24,6 +24,9 @@ llm:
     max_retries: 6                                   # retries after 429 / overloaded, honouring Retry-After
     cooldown_s: 20                                   # pause for everyone after a refusal that outlasts the retries
     max_wait_s: 600                                  # give up waiting for capacity after this long
+  # No run on this server spends more than this on model calls, in the price table's currency (0 or empty: no cap).
+  # A customer's policy can set a lower one (limits.spend_per_run) and a cap for the month (limits.spend_per_month).
+  spend_per_run: ${CAF_SPEND_PER_RUN:-0}
   # What a model call costs: dollars per million tokens, input and output. A model id matches the longest key it
   # contains (a Foundry deployment 'claude-sonnet-5-5-eu' or a Bedrock id 'anthropic.claude-sonnet-5-5-v1:0' both match
   # claude-sonnet-5-5; 'claude-sonnet' catches every Sonnet). The figures below are each family's published API list

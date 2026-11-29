@@ -355,7 +355,10 @@ class Orchestrator:
                                                              "open": 0, "runs": 0, "llm_calls": 0, "tokens": 0, "cost_usd": 0.0} for i in range(days)}
         agents: Counter = Counter()
         labels: Counter = Counter()
+        label_done: Counter = Counter()   # the runs of a flow that completed: the outcomes its spend bought
         label_cost: dict[str, float] = {}
+        label_settled: dict[str, float] = {}   # what its completed and failed runs cost; a run still open has not said how it ends
+        settled = 0.0
         totals = {"runs": 0, "completed": 0, "failed": 0, "open": 0, "llm_calls": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0.0,
                   "cost_usd": 0.0, "unpriced_calls": 0}
         for r in rows:
@@ -378,14 +381,21 @@ class Orchestrator:
             totals["cost_usd"] = round(totals["cost_usd"] + r["cost_usd"], 6)
             totals["unpriced_calls"] += r["unpriced_calls"]
             agents.update(r["agents"])
+            settled += r["cost_usd"] if kind != "open" else 0.0
             if r.get("label"):
                 labels[r["label"]] += 1
                 label_cost[r["label"]] = label_cost.get(r["label"], 0.0) + r["cost_usd"]
+                label_done[r["label"]] += kind == "completed"
+                label_settled[r["label"]] = label_settled.get(r["label"], 0.0) + (r["cost_usd"] if kind != "open" else 0.0)
+        # what a completed run cost, the failed ones included: what the runs that ended spent, divided by those that got there
+        totals["cost_per_completed_usd"] = round(settled / totals["completed"], 6) if totals["completed"] else None
         history = self.store.agent_costs() if customer_id is None else {}   # per-agent averages are the operator's view
         return {"days": [by_day[k] for k in sorted(by_day)], "today": by_day[today.isoformat()], "totals": totals,
                 "top_agents": [{"agent_id": a, "runs": n, "avg_cost_usd": round(history[a]["total_usd"] / history[a]["runs"], 6) if history.get(a) else None}
                                for a, n in agents.most_common(8)],
-                "top_flows": [{"label": a, "runs": n, "avg_cost_usd": round(label_cost.get(a, 0.0) / n, 6)} for a, n in labels.most_common(8)],
+                "top_flows": [{"label": a, "runs": n, "avg_cost_usd": round(label_cost.get(a, 0.0) / n, 6), "completed": label_done[a],
+                               "cost_per_completed_usd": round(label_settled.get(a, 0.0) / label_done[a], 6) if label_done[a] else None}
+                              for a, n in labels.most_common(8)],
                 "agent_costs": {a: {"runs": int(h["runs"]), "avg_cost_usd": round(h["total_usd"] / h["runs"], 6)} for a, h in history.items() if h.get("runs")},
                 "currency": Pricing(self.settings.llm.pricing).currency}
 

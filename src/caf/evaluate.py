@@ -44,7 +44,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from .core.context import Meter
-from .core.llm import LLM, LLMError
+from .core.llm import LLM, LLMError, SpendCapReached
 
 LIVE = ("ok", "degraded", "needs_approval")
 WEIGHTS = {"expectations": 0.5, "rubric": 0.5}   # the parts of a case's score; a part that was not measured drops out
@@ -74,10 +74,6 @@ JUDGE_SYSTEM = (
 
 class EvaluationError(ValueError):
     """An evaluation that cannot start or a reference set that cannot be read, with the reason in words."""
-
-
-class SpendCapReached(LLMError):
-    """The next model call could pass the cap, so it was not made."""
 
 
 class Verdict(BaseModel):

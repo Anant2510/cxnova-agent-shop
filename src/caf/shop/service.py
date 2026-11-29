@@ -26,6 +26,8 @@ import yaml
 
 from ..config import Settings
 from ..core import LLM, RunContext, all_agents, catalog, expected_agent_ids, get_agent, new_run_id
+from ..core.budget import Budget, lowest
+from ..core.pricing import Pricing, money
 from ..core.security import service_settings
 from ..orchestrator.playbooks import Playbook, StepDef, builtin_playbooks, set_extra_source
 from . import context as shop_context
@@ -176,6 +178,58 @@ class ShopService:
             used = self.store.usage_summary(customer["id"])["totals"]
             if used["input_tokens"] + used["output_tokens"] >= pol.limits.tokens_per_month:
                 raise ShopError(f"monthly token limit reached ({pol.limits.tokens_per_month} tokens in your policy)", 429)
+        if pol.limits.spend_per_month:
+            spent, currency = self.store.month_cost(customer["id"]), self.currency
+            if spent >= pol.limits.spend_per_month:
+                raise ShopError(f"monthly spend cap reached ({money(spent, currency)} spent on model calls this month; the cap in your "
+                                f"policy is {money(pol.limits.spend_per_month, currency)})", 429)
+
+    # ------------------------------------------------------------------------------- money
+    @property
+    def currency(self) -> str:
+        return Pricing(self.settings.llm.pricing).currency
+
+    def budget_for(self, customer: dict[str, Any], policy: CustomerPolicy | None = None, *, run_id: str | None = None) -> Budget | None:
+        """What a run of this customer may spend on model calls: the lower of its policy's cap per run and the
+        server's, and what is left of its month. None when nothing caps it. `run_id` names a run being taken up
+        again: what it has on the meter already counts towards its own cap."""
+        pol = policy or self.policy_of(customer)
+        per_run = lowest(pol.limits.spend_per_run, self.settings.llm.run_cap())
+        cap = pol.limits.spend_per_month or None
+        if per_run is None and cap is None:
+            return None
+        left = max(0.0, cap - self.store.month_cost(customer["id"])) if cap else None
+        return Budget(per_run=per_run, month_left=left, month_cap=cap, currency=self.currency,
+                      spent_before=self.store.run_cost(run_id) if run_id else 0.0)
+
+    def budget_view(self, customer: dict[str, Any], policy: CustomerPolicy | None = None) -> dict[str, Any]:
+        """Where the account stands against its caps this month, and the marks it has passed."""
+        pol = policy or self.policy_of(customer)
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        spent, cap = self.store.month_cost(customer["id"], month), pol.limits.spend_per_month or None
+        return {"currency": self.currency, "month": month, "spent": spent, "spend_per_month": cap,
+                "left": round(max(0.0, cap - spent), 6) if cap else None, "share": round(spent / cap, 4) if cap else None,
+                "spend_per_run": lowest(pol.limits.spend_per_run, self.settings.llm.run_cap()),
+                "alert_at": list(pol.limits.alert_at) if cap else [], "alerts": self.store.alerts(customer["id"], period=month)}
+
+    def mark_spend(self, customer: dict[str, Any]) -> list[dict[str, Any]]:
+        """After a run is metered: the marks of the monthly cap the account has now passed for the first time
+        (`limits.alert_at`). Each is recorded once a month, on the account and in the audit log."""
+        pol = self.policy_of(customer)
+        cap = pol.limits.spend_per_month
+        if not cap:
+            return []
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        spent, told = self.store.month_cost(customer["id"], month), []
+        for share in pol.limits.alert_at:
+            if spent < share * cap:
+                continue
+            alert = self.store.add_alert(customer["id"], "spend", month, share, {"spent": spent, "cap": cap, "currency": self.currency})
+            if alert:
+                told.append(alert)
+                self.identity.record("spend.alert", target=customer["id"], customer_id=customer["id"], actor="the meter",
+                                     detail={"month": month, "mark": f"{share:.0%}", "spent": spent, "cap": cap, "currency": self.currency})
+        return told
 
     # ------------------------------------------------------------------------------- run contexts
     def llm_for(self, customer: dict[str, Any] | None, tracer: Any = None) -> LLM | None:
@@ -214,6 +268,7 @@ class ShopService:
         if llm is not None:  # the customer's own model (or the shop's with masking): the run and its connectors use it
             ctx.llm = llm
             ctx.connectors.llm = llm
+        ctx.llm.budget = self.budget_for(customer, pol)   # what this run may spend: its own cap and the rest of the month
         self.store.record_run(ctx.run_id, customer["id"], surface)
         ctx.tracer.event("shop.customer", customer=customer["id"], run_mode=customer["run_mode"], surface=surface,
                          provider=ctx.llm.provider, policy_version=pol.version)
@@ -256,6 +311,7 @@ class ShopService:
         if llm is not None:
             ctx.llm = llm
             ctx.connectors.llm = llm
+        ctx.llm.budget = self.budget_for(customer, pol, run_id=run_id if surface == "resume" else None)
         return ctx
 
     # ------------------------------------------------------------------------------- who may decide a held action
@@ -392,9 +448,15 @@ class ShopService:
             version = get_agent(data.get("agent_id", "")).spec.version
         except KeyError:
             pass
-        return self.store.record_usage(customer_id=customer["id"], run_id=run_id, agent_id=data.get("agent_id", "?"), surface=surface,
-                                       run_mode=customer["run_mode"], status=data.get("status", "?"), metrics=data.get("metrics") or {},
-                                       agent_version=version, provider=provider, step_id=step_id)
+        new = self.store.record_usage(customer_id=customer["id"], run_id=run_id, agent_id=data.get("agent_id", "?"), surface=surface,
+                                      run_mode=customer["run_mode"], status=data.get("status", "?"), metrics=data.get("metrics") or {},
+                                      agent_version=version, provider=provider, step_id=step_id)
+        if new and (data.get("metrics") or {}).get("cost_usd"):
+            try:
+                self.mark_spend(customer)
+            except Exception:  # noqa: BLE001 - an alert that cannot be written must not undo the metering of a run
+                pass
+        return new
 
     def record_view(self, customer: dict[str, Any] | None, view: dict[str, Any], *, surface: str, provider: str = "") -> None:
         """Meter every finished step of an orchestrated run, once per step: a flow that runs the same agent in five
@@ -767,6 +829,7 @@ class ShopService:
                 "entitled_playbooks": flows, "entitled_flows": flows,
                 "flows": [self.flow_listing(f) for f in self.flows() if f.id in flows], "policy": pol.redacted(),
                 "usage": self.store.usage_summary(customer["id"]), "recent": self.store.recent_usage(customer["id"], 20),
+                "budget": self.budget_view(customer, pol),
                 "last_check": customer.get("last_check"), "connection": self.connection_info(customer, base_url),
                 "systems": self.systems_view(customer), "keys": self.store.list_keys(customer["id"])}
 

@@ -221,7 +221,7 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
     @app.get("/shop/me/usage")
     def my_usage(request: Request, month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")) -> dict[str, Any]:
         c = require_customer(request)
-        return shop.store.usage_summary(c["id"], month)
+        return {**shop.store.usage_summary(c["id"], month), "budget": shop.budget_view(c)}
 
     # ---------------------------------------------------------------- admin
     @app.get("/shop/admin/api/overview")
@@ -231,6 +231,7 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
         return {"product": PRODUCT.as_dict(), "customers": len(customers),
                 "active": sum(1 for c in customers if c["status"] == "active"),
                 "requests_new": len(shop.store.list_requests("new")), "usage": shop.store.usage_summary(),
+                "alerts": shop.store.alerts(limit=20), "currency": shop.currency,
                 "run_modes": RUN_MODES, "provider": shop.settings.llm.resolved_provider()}
 
     @app.get("/shop/admin/api/customers")
@@ -285,7 +286,7 @@ def register(app: FastAPI, settings: Any, shop: ShopService, orchestrator: Any =
         return {**c, "policy": shop.policy_of(c).redacted(), "subscriptions": shop.store.list_subscriptions(customer_id),
                 "entitled_agents": sorted(shop.entitled_agents(c)), "entitled_playbooks": shop.entitled_flows(c),
                 "entitled_flows": shop.entitled_flows(c), "warning": shop.model_warning(c),
-                "keys": shop.store.list_keys(customer_id), "usage": shop.store.usage_summary(customer_id),
+                "keys": shop.store.list_keys(customer_id), "usage": shop.store.usage_summary(customer_id), "budget": shop.budget_view(c),
                 "recent": shop.store.recent_usage(customer_id, 30), "connection": shop.connection_info(c, str(request.base_url).rstrip("/")),
                 "systems": shop.systems_view(c)}
 

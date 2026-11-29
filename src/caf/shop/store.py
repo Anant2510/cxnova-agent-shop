@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS access_requests (
 CREATE TABLE IF NOT EXISTS flows (
     id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, customer_id TEXT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL,
+    level REAL NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '{}', UNIQUE(customer_id, kind, period, level));
+CREATE INDEX IF NOT EXISTS alerts_customer ON alerts(customer_id, id);
 """
 
 SUBSCRIPTION_KINDS = ("agent", "playbook", "flow", "all")   # playbook and flow are the same thing: a flow id
@@ -63,6 +67,12 @@ def now_iso() -> str:
 
 def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _next_month(month: str) -> str:
+    """The first day of the month after YYYY-MM."""
+    year, mon = int(month[:4]), int(month[5:7])
+    return f"{year + mon // 12:04d}-{mon % 12 + 1:02d}-01"
 
 
 def data_dir(settings: Any = None) -> Path:
@@ -360,17 +370,71 @@ class ShopStore:
             params.append(customer_id)
         with self._db() as db:
             rows = db.execute(f"SELECT customer_id, agent_id, run_mode, COUNT(*) AS runs, "
-                              f"SUM(CASE WHEN status IN ('ok','degraded') THEN 1 ELSE 0 END) AS ok_runs, "
+                              f"SUM(CASE WHEN status IN ('ok','degraded','needs_approval') THEN 1 ELSE 0 END) AS ok_runs, "
                               f"SUM(llm_calls) AS llm_calls, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, "
                               f"SUM(duration_ms) AS duration_ms, SUM(cost_usd) AS cost_usd FROM usage WHERE {' AND '.join(where)} "
                               f"GROUP BY customer_id, agent_id, run_mode ORDER BY customer_id, runs DESC", params).fetchall()
         lines = [dict(r) for r in rows]
         for r in lines:
             r["cost_usd"] = round(float(r.get("cost_usd") or 0), 6)
-        totals = {"runs": sum(r["runs"] for r in lines), "llm_calls": sum(r["llm_calls"] or 0 for r in lines),
+            # what a run that worked cost, the runs that did not included: the spend divided by the outcomes it bought
+            r["cost_per_ok_run"] = round(r["cost_usd"] / r["ok_runs"], 6) if r.get("ok_runs") else None
+        totals = {"runs": sum(r["runs"] for r in lines), "ok_runs": sum(r["ok_runs"] or 0 for r in lines),
+                  "llm_calls": sum(r["llm_calls"] or 0 for r in lines),
                   "input_tokens": sum(r["input_tokens"] or 0 for r in lines), "output_tokens": sum(r["output_tokens"] or 0 for r in lines),
                   "cost_usd": round(sum(r["cost_usd"] for r in lines), 6)}
+        totals["cost_per_ok_run"] = round(totals["cost_usd"] / totals["ok_runs"], 6) if totals["ok_runs"] else None
         return {"month": month, "customer_id": customer_id, "lines": lines, "totals": totals}
+
+    def month_cost(self, customer_id: str, month: str | None = None) -> float:
+        """What the customer's metered runs cost in a calendar month (UTC; default: this one). The agent checks the
+        operator runs on the customer's model are on the meter too: they are billed like any other call."""
+        month = month or datetime.now(timezone.utc).strftime("%Y-%m")
+        with self._db() as db:
+            row = db.execute("SELECT SUM(cost_usd) AS c FROM usage WHERE customer_id=? AND ts>=? AND ts<?",
+                             (customer_id, f"{month}-01", _next_month(month))).fetchone()
+        return round(float(row["c"] or 0), 6)
+
+    def run_cost(self, run_id: str) -> float:
+        """What a run has on the meter so far (the steps that finished)."""
+        with self._db() as db:
+            row = db.execute("SELECT SUM(cost_usd) AS c FROM usage WHERE run_id=?", (run_id,)).fetchone()
+        return round(float(row["c"] or 0), 6)
+
+    # ------------------------------------------------------------------------------- alerts
+    def add_alert(self, customer_id: str, kind: str, period: str, level: float, detail: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Record that an account passed a mark (once per account, kind, period and level). The alert, or None when it
+        was recorded before."""
+        with self._db() as db:
+            cur = db.execute("INSERT OR IGNORE INTO alerts(ts,customer_id,kind,period,level,detail) VALUES(?,?,?,?,?,?)",
+                             (now_iso(), customer_id, kind, period, float(level), json.dumps(detail or {}, default=str)))
+            if not cur.rowcount:
+                return None
+            row = db.execute("SELECT * FROM alerts WHERE id=?", (cur.lastrowid,)).fetchone()
+        return self._alert(row)
+
+    def alerts(self, customer_id: str | None = None, *, period: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        """Alerts, newest first: one account's or every account's."""
+        where, params = [], []
+        if customer_id:
+            where.append("customer_id=?")
+            params.append(customer_id)
+        if period:
+            where.append("period=?")
+            params.append(period)
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM alerts" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT ?",
+                              (*params, int(limit))).fetchall()
+        return [self._alert(r) for r in rows]
+
+    @staticmethod
+    def _alert(row: sqlite3.Row) -> dict[str, Any]:
+        out = dict(row)
+        try:
+            out["detail"] = json.loads(out.get("detail") or "{}")
+        except ValueError:
+            out["detail"] = {}
+        return out
 
     def recent_usage(self, customer_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         with self._db() as db:

@@ -36,6 +36,10 @@ class LLMOutputError(LLMError):
     """The model answered, but not in the required shape (after the in-call repair attempt)."""
 
 
+class SpendCapReached(LLMError):
+    """A cap on spend was reached, so the call was not made (caf.core.budget, and an evaluation's own cap)."""
+
+
 def _extract_json(text: str) -> Any:
     text = text.strip()
     try:
@@ -92,6 +96,7 @@ class LLM:
         self.cost_usd = 0.0
         self.unpriced_calls = 0
         self.pricing = Pricing(getattr(settings, "pricing", None) or {})
+        self.budget: Any = None            # a caf.core.budget.Budget: what the run this client serves may still spend
 
     # ---- introspection ----------------------------------------------------------------------
     @property
@@ -283,10 +288,24 @@ class LLM:
                               duration_ms=round((time.perf_counter() - t0) * 1000, 1),
                               input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"), cost_usd=cost)
 
+    def _afford(self, meter: Any = None) -> None:
+        """Refuse the call when the run has spent its cap (caf.core.budget). Asked before every call that would be billed."""
+        if self.budget is None:
+            return
+        try:
+            self.budget.check(self.cost_usd)
+        except SpendCapReached as exc:
+            if meter is not None:
+                meter.fail(str(exc))
+            if self.tracer is not None:
+                self.tracer.event("llm.refused", provider=self.provider, reason=str(exc), spent_usd=round(self.cost_usd, 6))
+            raise
+
     # ---- public API -------------------------------------------------------------------------
     def complete(self, prompt: str, *, system: str | None = None, tier: str = "balanced",
                  images: list[tuple[bytes, str]] | None = None, meter: Any = None, effort: str | None = None) -> str:
         t0 = time.perf_counter()
+        self._afford(meter)
         if self._offline is not None:
             text = self._offline.complete(prompt, system)
             self._account(None, tier, t0, "complete", meter)
@@ -335,6 +354,7 @@ class LLM:
                    images: list[tuple[bytes, str]] | None = None, retries: int = 1, meter: Any = None,
                    effort: str | None = None) -> T:
         t0 = time.perf_counter()
+        self._afford(meter)
         if self._offline is not None:
             obj = self._offline.structured(prompt, schema, system)
             self._account(None, tier, t0, "structured", meter)

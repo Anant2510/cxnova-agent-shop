@@ -96,6 +96,19 @@ class LLMSettings(BaseModel):
     throttle: dict[str, Any] = Field(default_factory=dict)
     providers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     pricing: dict[str, Any] = Field(default_factory=dict)   # see Pricing in caf.core.pricing
+    spend_per_run: float | None = None   # no run on this server spends more than this on model calls (caf.core.budget)
+
+    def run_cap(self) -> float | None:
+        """The server's cap on what one run spends on model calls, in the price table's currency; None: no cap.
+        CAF_SPEND_PER_RUN overrides the settings file (empty or 0 takes the cap away)."""
+        raw: Any = os.environ.get("CAF_SPEND_PER_RUN")
+        if raw is None:
+            raw = self.spend_per_run
+        try:
+            cap = float(raw) if raw not in (None, "") else 0.0
+        except (TypeError, ValueError):
+            return None
+        return cap if cap > 0 else None
 
     def resolved_provider(self) -> str:
         p = (os.environ.get("CAF_LLM_PROVIDER") or self.provider or "auto").strip().lower()

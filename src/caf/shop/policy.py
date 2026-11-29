@@ -105,7 +105,23 @@ class ActionsPolicy(BaseModel):
 class LimitsPolicy(BaseModel):
     runs_per_day: int | None = None
     tokens_per_month: int | None = None
-    model_spend_per_month_usd: float | None = Field(default=None, description="Informative: the shop meters tokens, the provider bills")
+    spend_per_month: float | None = Field(default=None, ge=0, description="A cap on the account's metered model spend in a calendar month (UTC), "
+                                          "in the price table's currency. No run starts once it is reached, and a run under way stops "
+                                          "calling the model")
+    spend_per_run: float | None = Field(default=None, ge=0, description="A cap on what one run spends on model calls, in the price table's "
+                                        "currency. The run stops calling the model once it has spent it")
+    alert_at: list[float] = Field(default_factory=lambda: [0.8, 1.0], description="Shares of spend_per_month at which the account is told "
+                                  "(0.8 = at 80%). Each is told once a month")
+    model_spend_per_month_usd: float | None = Field(default=None, description="Informative: what the customer expects its own provider "
+                                                    "to bill. Nothing is enforced on it; spend_per_month is the cap")
+
+    @field_validator("alert_at")
+    @classmethod
+    def _shares(cls, value: list[float]) -> list[float]:
+        shares = sorted({round(float(v), 4) for v in value or []})
+        if any(not 0 < s <= 1 for s in shares):
+            raise ValueError("alert_at holds shares of the monthly cap between 0 and 1, for example [0.5, 0.8, 1.0]")
+        return shares
 
 
 class CustomerPolicy(BaseModel):

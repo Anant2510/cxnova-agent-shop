@@ -300,11 +300,13 @@
       out);
   }
   function usageTab(c) {
-    const u = c.usage;
+    const u = c.usage, b = c.budget || {}, cur = b.currency || "USD", capped = b.spend_per_month || b.spend_per_run;
     return h("div", { class: "stack" },
-      h("div", { class: "stats" }, stat(num(u.totals.runs), "runs " + u.month), stat(num(u.totals.llm_calls), "model calls"), stat(num(u.totals.input_tokens), "tokens in"), stat(num(u.totals.output_tokens), "tokens out")),
-      u.lines.length ? h("table", null, h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Mode"), h("th", { class: "num" }, "Runs"), h("th", { class: "num" }, "OK"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Tokens out"), h("th", { class: "num" }, "Avg s"))),
-        h("tbody", null, u.lines.map(l => h("tr", null, h("td", null, l.agent_id), h("td", { class: "xs" }, l.run_mode), h("td", { class: "num" }, num(l.runs)), h("td", { class: "num" }, num(l.ok_runs)), h("td", { class: "num" }, num(l.input_tokens)), h("td", { class: "num" }, num(l.output_tokens)), h("td", { class: "num" }, (l.duration_ms / l.runs / 1000).toFixed(1)))))) : h("p", { class: "muted small" }, "No runs this month."),
+      Shop.budgetNote(b) || h("p", { class: "small muted" }, "No spend cap. Set limits.spend_per_month and limits.spend_per_run on the Policy tab (in " + cur + ", the price table's currency), and limits.alert_at for the marks at which the account is told."),
+      h("div", { class: "stats" }, stat(num(u.totals.runs), "runs " + u.month), stat(num(u.totals.llm_calls), "model calls"), stat(num(u.totals.input_tokens), "tokens in"), stat(num(u.totals.output_tokens), "tokens out"),
+        stat(Shop.spend(u.totals.cost_usd, cur), "spent on model calls"), u.totals.cost_per_ok_run !== null && u.totals.cost_per_ok_run !== undefined ? stat(Shop.spend(u.totals.cost_per_ok_run, cur), "per run that worked") : null),
+      u.lines.length ? h("table", null, h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Mode"), h("th", { class: "num" }, "Runs"), h("th", { class: "num", title: "Runs that did their work: ok, degraded, or waiting for an approval" }, "Worked"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Tokens out"), h("th", { class: "num" }, "Avg s"), h("th", { class: "num" }, "Spent"), h("th", { class: "num", title: "Everything spent on this agent, the runs that failed included, divided by the runs that worked" }, "Per run that worked"))),
+        h("tbody", null, u.lines.map(l => h("tr", null, h("td", null, l.agent_id), h("td", { class: "xs" }, l.run_mode), h("td", { class: "num" }, num(l.runs)), h("td", { class: "num" }, num(l.ok_runs)), h("td", { class: "num" }, num(l.input_tokens)), h("td", { class: "num" }, num(l.output_tokens)), h("td", { class: "num" }, (l.duration_ms / l.runs / 1000).toFixed(1)), h("td", { class: "num" }, Shop.spend(l.cost_usd, cur)), h("td", { class: "num" }, l.cost_per_ok_run === null || l.cost_per_ok_run === undefined ? "\u2014" : Shop.spend(l.cost_per_ok_run, cur)))))) : h("p", { class: "muted small" }, "No runs this month."),
       h("h4", null, "Recent"), h("table", null, h("tbody", null, c.recent.slice(0, 15).map(r => h("tr", null, h("td", { class: "xs" }, when(r.ts)), h("td", null, r.agent_id), h("td", { class: "xs" }, r.surface), h("td", null, statusChip(r.status)), h("td", { class: "num xs" }, num(r.input_tokens + r.output_tokens) + " tok"))))));
   }
   function connectTab(c) {

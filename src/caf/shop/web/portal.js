@@ -338,16 +338,21 @@
     const days = st.days, max = Math.max(1, ...days.map((d) => d.runs));
     const week = days.slice(-7).reduce((a, d) => ({ runs: a.runs + d.runs, ok: a.ok + d.completed, bad: a.bad + d.failed }), { runs: 0, ok: 0, bad: 0 });
     const rate = week.runs ? Math.round((week.ok / Math.max(1, week.ok + week.bad)) * 100) : null;
-    return h("section", null, h("h2", { style: "font-size:16px;margin-bottom:10px" }, "Activity, last 14 days"),
+    const budget = D.me && D.me.budget && (D.me.budget.spend_per_month || D.me.budget.spend_per_run) ? Shop.budgetNote(D.me.budget) : null;
+    if (budget) budget.style.marginBottom = "12px";
+    const perRun = (f) => f.cost_per_completed_usd ? "about " + money(f.cost_per_completed_usd) + " for each run that completed (" + f.completed + " of " + f.runs + "), the failed ones' spend included"
+      : f.avg_cost_usd ? "about " + money(f.avg_cost_usd) + " a run; none has completed yet" : "";
+    return h("section", null, h("h2", { style: "font-size:16px;margin-bottom:10px" }, "Activity, last 14 days"), budget,
       h("div", { class: "figures" }, h("div", { class: "figure" }, h("div", { class: "v" }, week.runs), h("div", { class: "l" }, "runs this week")),
         h("div", { class: "figure" }, h("div", { class: "v" }, rate === null ? "—" : rate + "%"), h("div", { class: "l" }, "finished without a failure")),
         h("div", { class: "figure" }, h("div", { class: "v" }, money(days.slice(-7).reduce((a, d) => a + (d.cost_usd || 0), 0))), h("div", { class: "l" }, "spend this week")),
         h("div", { class: "figure" }, h("div", { class: "v" }, money(st.totals.cost_usd, st.totals.unpriced_calls)), h("div", { class: "l" }, "spend, all runs kept" + (st.totals.unpriced_calls ? " (" + st.totals.unpriced_calls + " calls unpriced)" : ""))),
+        st.totals.cost_per_completed_usd ? h("div", { class: "figure", title: "Everything spent, the runs that failed included, divided by the runs that completed" }, h("div", { class: "v" }, money(st.totals.cost_per_completed_usd)), h("div", { class: "l" }, "per run that completed")) : null,
         h("div", { class: "figure" }, h("div", { class: "v" }, num(st.totals.llm_calls)), h("div", { class: "l" }, "model calls, " + num(st.totals.input_tokens + st.totals.output_tokens) + " tokens"))),
       h("div", { class: "bars", style: "margin-top:14px", role: "img", "aria-label": "Runs per day" }, days.map((d) => { const H = 60; const seg = (n, cls) => n ? h("i", { class: cls, style: "height:" + Math.max(2, Math.round((n / max) * H)) + "px" }) : null;
         return h("a", { class: "d" + (d.runs ? "" : " none"), href: "#/runs?day=" + d.date, title: dayName(d.date) + ": " + d.runs + " run(s), " + d.completed + " completed, " + d.failed + " failed" + (d.cost_usd ? ", " + money(d.cost_usd) : "") }, seg(d.completed, "ok"), seg(d.open, "open"), seg(d.failed, "bad")); })),
       h("div", { class: "axis" }, h("span", null, dayName(days[0].date)), h("span", null, "today")),
-      st.top_flows.length ? h("div", { style: "margin-top:14px" }, h("div", { class: "small muted", style: "margin-bottom:4px" }, "Most run"), h("div", { class: "row", style: "gap:6px" }, st.top_flows.slice(0, 6).map((f) => h("a", { class: "chip", href: "#/runs?label=" + encodeURIComponent(f.label), title: f.avg_cost_usd ? "about " + money(f.avg_cost_usd) + " a run" : "" }, f.label, h("span", { class: "muted" }, f.runs))))) : null);
+      st.top_flows.length ? h("div", { style: "margin-top:14px" }, h("div", { class: "small muted", style: "margin-bottom:4px" }, "Most run"), h("div", { class: "row", style: "gap:6px" }, st.top_flows.slice(0, 6).map((f) => h("a", { class: "chip", href: "#/runs?label=" + encodeURIComponent(f.label), title: perRun(f) }, f.label, h("span", { class: "muted" }, f.runs))))) : null);
   }
   function whatIsHere() {
     const cats = new Map();

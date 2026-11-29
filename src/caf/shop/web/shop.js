@@ -129,7 +129,8 @@
     "subscriptions.set": "Subscriptions set", "user.added": "Person added", "user.updated": "Person changed", "user.removed": "Person removed", "signin.ok": "Signed in",
     "signin.refused": "Sign-in refused", "signout": "Signed out", "approval.decided": "Held action decided", "approval.refused": "Decision refused", "flow.saved": "Flow saved",
     "flow.published": "Flow published", "flow.unpublished": "Flow unpublished", "flow.deleted": "Flow deleted", "request.status": "Access request updated",
-    "agents.checked": "Agents checked", "agents.evaluated": "Agents evaluated on the live model", "agent.made": "Agent made", "agent.removed": "Agent removed", "workspace.saved": "Workspace saved", "workspace.cleared": "Workspace cleared" };
+    "agents.checked": "Agents checked", "agents.evaluated": "Agents evaluated on the live model", "agent.made": "Agent made", "agent.removed": "Agent removed", "workspace.saved": "Workspace saved", "workspace.cleared": "Workspace cleared",
+    "spend.alert": "Spend passed a mark of the monthly cap" };
   function auditDetail(d) {
     return Object.entries(d || {}).map(([k, v]) => {
       if (v && typeof v === "object" && !Array.isArray(v) && "from" in v && "to" in v) return k + ": " + v.from + " to " + v.to;
@@ -205,6 +206,20 @@
     return (cur === "USD" ? "$" : (cur || "") + " ") + (Number.isInteger(n) ? n.toLocaleString() : n.toFixed(2));
   }
   function num(v) { return Number(v || 0).toLocaleString(); }
+  /* Where an account stands against its spend caps this month (`budget` of /shop/me and of the admin's customer view).
+     Nothing when the policy sets no cap. Amber from 80% of the month's cap, red once it is reached. */
+  function spend(v, cur) { const n = Number(v || 0); return (cur === "USD" ? "$" : (cur || "") + " ") + (n && n < 0.01 ? n.toFixed(4) : n.toFixed(2)); }
+  function budgetNote(b) {
+    if (!b || (!b.spend_per_month && !b.spend_per_run)) return null;
+    const cur = b.currency, share = b.spend_per_month ? b.share : 0, over = share >= 1, near = share >= 0.8;
+    const marks = (b.alerts || []).filter(a => a.kind === "spend").map(a => Math.round(a.level * 100) + "% on " + when(a.ts)).reverse();
+    return h("div", { class: "notice" + (over ? " bad" : near ? " warn" : ""), "data-budget": over ? "reached" : near ? "near" : "ok" },
+      h("strong", null, "Budget. "),
+      b.spend_per_month ? spend(b.spent, cur) + " of " + spend(b.spend_per_month, cur) + " spent on model calls this month (" + Math.round(share * 100) + "%). " : "",
+      over ? "The cap is reached: no run starts until next month, or until the cap in the policy is raised. " : "",
+      b.spend_per_run ? "One run stops calling the model at " + spend(b.spend_per_run, cur) + ". " : "",
+      marks.length ? h("span", { class: "muted" }, "Passed " + marks.join(", ") + ".") : null);
+  }
   function when(iso) { if (!iso) return ""; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); }
   const CATS = ["strategy", "content", "web", "experimentation", "design", "engineering", "quality", "operations", "compliance", "activation", "analytics", "platform"];
   function catClass(c) { return CATS.includes(c) ? c : ""; }
@@ -250,6 +265,6 @@
       h("a", { href: BASE + "/docs" }, "API reference"), h("a", { href: BASE + "/.well-known/agent-card.json" }, "A2A agent card"),
       h("a", { href: BASE + "/mcp" }, "MCP endpoint")));
   }
-  window.Shop = { BASE, api, token, setToken, theme, setTheme, h, $, $$, clear, toast, money, num, when, catClass, catColor, tierLabel, param, pathTail, copy, topbar, footer, themeIcon,
+  window.Shop = { BASE, api, token, setToken, theme, setTheme, h, $, $$, clear, toast, money, spend, budgetNote, num, when, catClass, catColor, tierLabel, param, pathTail, copy, topbar, footer, themeIcon,
     sso, signInWith, signOut, signinError, signedInAs, actorName, people, auditLog };
 })();
