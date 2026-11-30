@@ -20,8 +20,8 @@ from pydantic import ConfigDict
 from ..core import untrusted
 from ..core.agent import BaseAgent
 from ..core.spec import AgentKind, AgentSpec, Category, Tier
-from .inputs import Refusal, fit, fit_for_model, prepare, present
-from .model import Pack, PackAction, PackAgent, PackHome
+from .inputs import Refusal, fit, fit_for_model, given_nothing, prepare, present
+from .model import BASES, Pack, PackAction, PackAgent, PackHome
 
 MAX_UPSTREAM_CHARS = 14_000
 MAX_ARTIFACT_FILES = 12
@@ -198,12 +198,17 @@ def serve(pack: Pack, agent: PackAgent, inputs: dict[str, Any], ctx: Any) -> dic
         reasons.append(f"{home.name} serves the operator's runs only; modelled here")  # type: ignore[union-attr]
     evidence = [n for n in action.evidence if present(inputs.get(n))]
     alone = not ctx.upstream and int(ctx.options.get("flow_steps") or 1) <= 1
-    if basis == "measured" and action.evidence and not evidence and alone and home is None and not agent.code and not ctx.options.get("probe"):
-        # nothing on this layer can observe it and nothing observed was given: there is no report to write
+    # nothing on this layer can observe it and nothing observed was given: there is no report to write
+    unobserved = basis == "measured" and bool(action.evidence) and not evidence and alone and home is None and not ctx.options.get("probe")
+
+    def nothing_observed() -> Refusal:
         names = " or ".join(f"`{n}`" for n in action.evidence)
-        raise Refusal(f"{agent.name} cannot do {action.title or action.id} on a request alone: it reports what a tool or a system observed "
-                      f"(a crawl, a scan, a test run, an analytics export), and nothing observed was given. Pass that output in {names} "
-                      f"(JSON, CSV or text). It does not make up measurements.")
+        return Refusal(f"{agent.name} cannot do {action.title or action.id} on a request alone: it reports what a tool or a system observed "
+                       f"(a crawl, a scan, a test run, an analytics export), and nothing observed was given. Pass that output in {names} "
+                       f"(JSON, CSV or text). It does not make up measurements.")
+
+    if unobserved and not agent.code:
+        raise nothing_observed()
     if agent.code:   # an accelerator's own logic runs first; the model and the twin stand in only if it breaks
         try:
             served = run_code(agent, action, inputs, ctx)
@@ -213,6 +218,15 @@ def serve(pack: Pack, agent: PackAgent, inputs: dict[str, Any], ctx: Any) -> dic
             if agent.code_only:   # a calculation is never replaced by a model's answer or a sample
                 raise RuntimeError(f"{agent.name}'s code could not do it ({type(exc).__name__}: {str(exc)[:200]}); nothing stands in for a calculation") from exc
             reasons.append(f"the agent's code could not do it ({type(exc).__name__}: {str(exc)[:160]}); modelled here instead")
+        else:
+            if served is None:   # its code works on data this call does not carry: the agent is served as one without code would be
+                if agent.code_only:
+                    raise RuntimeError(f"{agent.name}'s code had nothing to work on; nothing stands in for a calculation")
+                nothing = given_nothing(agent, inputs, in_flow=not alone)
+                if nothing:
+                    raise Refusal(nothing)
+                if unobserved:
+                    raise nothing_observed()
     if served is None and wants_home:
         try:
             served = run_home(home, agent, inputs, ctx)  # type: ignore[arg-type]
@@ -285,8 +299,10 @@ def serve(pack: Pack, agent: PackAgent, inputs: dict[str, Any], ctx: Any) -> dic
                        "message": "The scores and estimates here are the model's assessment of what it was given, not measurements or calculations"})
     for note in left_out:
         checks.append({"rule": "Input shown to the model", "status": "warn", "severity": "medium", "message": note})
-    # what the figures rest on, as it turned out: the agent's code calculates; a stand-in for it only ever judges
-    in_force = "calculated" if served["runner"] == "code" and basis in ("calculated", "authored") else \
+    # what the figures rest on, as it turned out: the agent's code calculates (and may say so itself, where the action as
+    # declared would be modelled); a stand-in for it only ever judges
+    said = served.get("basis") if served["runner"] == "code" else None
+    in_force = said if said in BASES else "calculated" if served["runner"] == "code" and basis in ("calculated", "authored") else \
         ("judgement" if basis == "calculated" and stood_in else basis)
     provenance: dict[str, Any] = {"pack": pack.id, "runner": served["runner"], "action": action.id, "basis": in_force}
     if evidence:
@@ -319,9 +335,13 @@ def run_verify(agent: PackAgent, action: PackAction, inputs: dict[str, Any], ser
     return _hook(agent.verify)(action.id, dict(inputs), served, ctx)
 
 
-def run_code(agent: PackAgent, action: PackAction, inputs: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    """The coded runner: `module:function(action_id, inputs, ctx)` returns {summary, result, artifacts?, checks?, human_followups?}."""
+def run_code(agent: PackAgent, action: PackAction, inputs: dict[str, Any], ctx: Any) -> dict[str, Any] | None:
+    """The coded runner: `module:function(action_id, inputs, ctx)` returns {summary, result, artifacts?, checks?, human_followups?,
+    basis?}. It returns None when the call carries nothing its code works on (an engine that computes on a dataset, asked for
+    an action of the agent with no dataset given): the agent is then served as one without code would be."""
     served = _hook(agent.code)(action.id, dict(inputs), ctx)
+    if served is None:
+        return None
     if not isinstance(served, dict) or not isinstance(served.get("result"), dict):
         raise TypeError("the coded runner must return a dict with a 'result' object")
     served.setdefault("summary", f"{agent.name}: {action.title or action.id}")

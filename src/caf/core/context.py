@@ -193,6 +193,7 @@ class RunContext:
     demo_profile: set[str] = field(default_factory=set)   # company skills a customer's run took from the bundled demo company
     safety: list[dict[str, Any]] = field(default_factory=list)   # passages in what the agent was given that read as instructions to a model (caf.core.untrusted)
     approvals: Any = None  # orchestrated runs: the run's approvals ledger (caf.orchestrator.service.RunApprovals)
+    prompts_of: str | None = None   # an agent served by another agent's engine: whose templates and model routing its model steps use (None: its own)
 
     # ---- construction -----------------------------------------------------------------------
     @classmethod
@@ -242,6 +243,7 @@ class RunContext:
             used_connectors=set(),
             demo_profile=set(),
             safety=[],
+            prompts_of=None,
         )
 
     # ---- helpers for agent stages -----------------------------------------------------------
@@ -306,7 +308,7 @@ class RunContext:
         assert self.agent_id, "render() needs an agent-scoped context"
         code, opening, closing = untrusted.markers()
         base = {"brand": self.brand, "today": datetime.now(timezone.utc).date().isoformat(), "data_open": opening, "data_close": closing}
-        system, user = self.prompts.render(self.agent_id, template, **{**base, **variables})
+        system, user = self.prompts.render(self.prompts_of or self.agent_id, template, **{**base, **variables})
         material = None
         if opening in user:
             user, code = untrusted.settle(user, code)
@@ -343,7 +345,7 @@ class RunContext:
 
         system, user = self.render(template, **{**kwargs, **(variables or {})})
         router = get_router(self.settings)
-        decision = router.decide(self.agent_id, template, agent_tier=self.tier, requested=tier,
+        decision = router.decide(self.prompts_of or self.agent_id, template, agent_tier=self.tier, requested=tier,
                                  override=self.options.get("tier_override"), prompt_chars=len(system or "") + len(user),
                                  schema=schema, images=bool(images))
         def model_name(t: str) -> str:  # tolerant of stand-in LLMs that only implement complete/structured

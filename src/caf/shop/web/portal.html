@@ -135,6 +135,35 @@
   .bind td:first-child { white-space: nowrap; } .bind code { font-size: 12px; }
   .src { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .src .chip.used { background: var(--matsu-soft); color: var(--matsu); border-color: transparent; } .src button.chip { cursor: pointer; } .src button.chip:hover { border-color: var(--ai); }
   .val { white-space: pre-wrap; word-break: break-word; max-width: 520px; }
+  .findings { display: grid; gap: 6px; } .findings .chip { margin-right: 4px; }
+  /* ---------------------------------------------------------------- charts: what a result's chart-ready series show */
+  .viz { display: grid; gap: 12px; } .viz-kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+  .viz-kpi { padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--sheet); min-width: 0; }
+  .viz-kpi .l { font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .viz-kpi .v { font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; color: var(--ink); } .viz-kpi .d { font-size: 11px; line-height: 1.45; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .viz-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); align-items: start; }
+  .viz-fig { position: relative; margin: 0; padding: 12px 12px 8px; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--sheet); min-width: 0; container-type: inline-size; }
+  .viz-fig figcaption { font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 8px; overflow-wrap: anywhere; }
+  .viz-box { overflow: hidden; min-width: 0; } .viz-plot { display: block; outline: none; touch-action: pan-y; border-radius: 6px; } .viz-plot:focus-visible { box-shadow: inset var(--ring); }
+  .viz-plot text { font-family: var(--font); font-size: 10.5px; fill: var(--ink-3); font-variant-numeric: tabular-nums; } .viz-plot text.end { fill: var(--ink); font-weight: 600; }
+  .viz-plot .grid { stroke: var(--rule); } .viz-plot .axis { stroke: var(--rule-2); } .viz-plot .cross { stroke: var(--ink-3); }
+  .viz-plot .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .viz-plot .wash { fill-opacity: .1; stroke: none; } .viz-plot .dot { stroke: var(--sheet); stroke-width: 2; }
+  .viz-s1 { stroke: var(--viz-1); } .viz-s2 { stroke: var(--viz-2); } .viz-s3 { stroke: var(--viz-3); } .viz-f1 { fill: var(--viz-1); } .viz-f2 { fill: var(--viz-2); } .viz-f3 { fill: var(--viz-3); }
+  .viz-b1 { background: var(--viz-1); } .viz-b2 { background: var(--viz-2); } .viz-b3 { background: var(--viz-3); } .viz-c1 { color: var(--viz-1); } .viz-c2 { color: var(--viz-2); } .viz-c3 { color: var(--viz-3); }
+  .viz-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-2); margin-top: 4px; }
+  .viz-key { display: inline-block; width: 14px; height: 0; border-top: 2px solid currentColor; border-radius: 2px; vertical-align: middle; margin-right: 5px; } .viz-key.box { width: 9px; height: 9px; border: 0; }
+  .viz-rows { display: grid; gap: 2px; outline: none; border-radius: 6px; } .viz-rows:focus-visible { box-shadow: var(--ring); }
+  .viz-row { display: grid; grid-template-columns: minmax(48px, min(var(--cat, 12ch), 44%)) minmax(0, 1fr) var(--val, auto); gap: 2px 8px; align-items: center; padding: 3px 5px; border-radius: 6px; font-size: 12px; }
+  .viz-row:hover, .viz-row.on { background: var(--wash); }
+  .viz-cat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); } .viz-val { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; text-align: right; }
+  .viz-track { display: grid; gap: 2px; } .viz-bar { display: block; height: 14px; min-width: 2px; border-radius: 0 4px 4px 0; } .viz-track.multi .viz-bar { height: 8px; }
+  .viz-bar.none { visibility: hidden; } .viz-bar.neg { background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--sheet) 3px 5px); }   /* below zero: the same length, hatched */
+  @container (max-width: 330px) { .viz-row { grid-template-columns: minmax(0, 1fr) var(--val, auto); } .viz-cat { grid-column: 1 / -1; } }   /* a narrow chart: each name on its own line, its bar under it */
+  @media (forced-colors: active) { .viz-bar, .viz-key, .viz-plot .line, .viz-plot .dot, .viz-plot .wash { forced-color-adjust: none; } }   /* the marks keep their colours where the system sets every other */
+  .viz-tip { position: absolute; z-index: 5; pointer-events: none; padding: 7px 9px; border-radius: 8px; background: var(--sheet); border: 1px solid var(--rule-2); box-shadow: var(--shadow-pop); font-size: 11.5px; min-width: 96px; max-width: 250px; }
+  .viz-tip .x { color: var(--ink-3); margin-bottom: 3px; overflow-wrap: anywhere; } .viz-tip .r { display: flex; align-items: baseline; gap: 6px; } .viz-tip .r b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; } .viz-tip .r span { color: var(--ink-3); }
+  .viz-figures { margin-top: 6px; font-size: 11.5px; } .viz-figures summary { cursor: pointer; color: var(--ink-3); width: fit-content; } .viz-figures .scroll { max-height: 220px; overflow: auto; margin-top: 6px; }
+  .viz-figures table { width: 100%; border-collapse: collapse; } .viz-figures th, .viz-figures td { text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .viz-figures th { color: var(--ink-3); } .viz-figures th:first-child, .viz-figures td:first-child { text-align: left; overflow-wrap: anywhere; }
   .jt { font-family: var(--mono); font-size: 12px; line-height: 1.55; } .jt details { padding-left: 14px; } .jt summary { cursor: pointer; margin-left: -14px; list-style: none; }
   .jt summary::before { content: "▸ "; color: var(--ink-3); } .jt details[open] > summary::before { content: "▾ "; }
   .jt .k { color: var(--ink-2); } .jt .s { color: var(--matsu); white-space: pre-wrap; word-break: break-word; } .jt .n { color: var(--info); } .jt .b { color: var(--kin); } .jt .z { color: var(--ink-3); } .jt .row { padding-left: 14px; display: block; } .jt .c { color: var(--ink-3); }

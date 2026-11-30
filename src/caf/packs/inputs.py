@@ -179,16 +179,25 @@ def missing_minimum(agent: PackAgent, inputs: dict[str, Any]) -> list[list[str]]
     return out
 
 
+def given_nothing(agent: PackAgent, inputs: dict[str, Any], *, in_flow: bool) -> str | None:
+    """The sentence an agent that works from what it is handed declines with when it was handed nothing (None otherwise)."""
+    declared = [i.name for i in agent.inputs]
+    given = [n for n in declared if present(inputs.get(n))]
+    if present(inputs.get("request")) or given or present(inputs.get("context")) or in_flow:
+        return None
+    names = f" Its inputs: {', '.join(declared)}." if declared else ""
+    return (f"{agent.name} was given nothing to work on. Say what it should do in `request`, and give it the material "
+            f"to do it from (inputs or context); it does not make its work up.{names}")
+
+
 def check_minimum(agent: PackAgent, inputs: dict[str, Any], *, in_flow: bool) -> list[str]:
     """Raises ValueError when the agent cannot do real work on what it was given. Returns notes for a flow step that is short of
     its minimum but has earlier steps' work to stand for it."""
-    declared = [i.name for i in agent.inputs]
-    given = [n for n in declared if present(inputs.get(n))]
-    # an agent with code of its own checks what it needs itself (it may need nothing: `describe`), and says so in its own words
-    if not (agent.code or present(inputs.get("request")) or given or present(inputs.get("context")) or in_flow):
-        names = f" Its inputs: {', '.join(declared)}." if declared else ""
-        raise ValueError(f"{agent.name} was given nothing to work on. Say what it should do in `request`, and give it the material "
-                         f"to do it from (inputs or context); it does not make its work up.{names}")
+    # an agent with code of its own checks what it needs itself (it may need nothing: `describe`), and says so in its own words;
+    # when its code passes on a call, the pack runtime asks this again (caf.packs.agent.serve)
+    nothing = None if agent.code else given_nothing(agent, inputs, in_flow=in_flow)
+    if nothing:
+        raise ValueError(nothing)
     missing = missing_minimum(agent, inputs)
     if not missing:
         return []

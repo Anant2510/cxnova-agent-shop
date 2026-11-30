@@ -129,7 +129,7 @@ storefront, REST, MCP, A2A and the console.
 | Pack | Agents | Flows | Where it comes from |
 |---|---|---|---|
 | Campaign Studio (`cs_*`) | 18 | 4 (foresight, variants, checks, brief to measure) | `config/packs/campaign_studio.yaml`, written by hand from the studio's agent catalogue |
-| SDLC Factory (`sdlc_*`) | 51 | 9 (one per team stage, plus the 50-step release end to end) | generated: `python3 scripts/build_pack_sdlc.py --from <factory>/config`. Its ids were `arm_*` once: those still work and are listed nowhere ([docs/DEPLOY_VM.md](docs/DEPLOY_VM.md), section 9) |
+| SDLC Factory (`sdlc_*`) | 51 | 9 (one per team stage, plus the 50-step release end to end) | generated: `python3 scripts/build_pack_sdlc.py --from <factory>/config`. Its ids were `arm_*` once: those still work and are listed nowhere ([docs/DEPLOY_VM.md](docs/DEPLOY_VM.md), section 9). Its IntelliSight agent runs on IntelliSight's engines when it is given an export (below) |
 | IntelliSight (`is_*`) | 5 | 2 (export to decisions: interpret → dashboard → recommend; ask the data) | `config/packs/intellisight.yaml`; the engines are ported to Python in `src/caf/accelerators/intellisight.py` from the accelerator's own `index.html` (github.com/Anant2510/IntelliSight) and run as **code** |
 | VoyagerAI (`vai_*`) | 8 | 4 (passenger journey, churn prevention, IROPS recovery, airport disruption) | `config/packs/voyagerai.yaml`, written from the eight agents VoyagerAI describes (github.com/Anant2510/VoyagerAI); modelled here, since VoyagerAI's own systems are not connected |
 | DocuInsights (`di_*`) | 19 | 4 (case assessment in fourteen steps; what-if; ask the case; assess, draft and file) | `config/packs/docuinsights.yaml`; the accelerator is its own package, `src/docuinsights` (no dependency on this layer, runs alone with `python -m docuinsights serve`), called as **code** through `src/caf/accelerators/docuinsights.py`; its workbench is mounted at `/docuinsights`. See [docs/DOCUINSIGHTS.md](docs/DOCUINSIGHTS.md) |
@@ -150,6 +150,20 @@ declares and `context`, and answers `{action, runner, summary, result, artifacts
    error, never a modelled sample. Give any of them `dataset` (the CSV text), `dataset_name: xperion` (the sample
    under `sample_data/intellisight/`, 1,800 rows of a fictional airline's Adobe export) or let a flow hand the
    `dataset_file` kept with the run from one step to the next.
+
+   The SDLC Factory has an IntelliSight of its own (`sdlc_intellisight`: the analytics baseline, the implementation
+   review, event validation, the reporting build, analytics validation and the tracking review of a release). The
+   factory gave it a skill and no code, so it could only repeat measurements handed to it. It runs on the same
+   engines now (`src/caf/accelerators/intellisight_sdlc.py`): given `dataset` (the CSV, as a file on its page) or
+   `dataset_name: xperion`, each of the six is computed on every row, and it gains IntelliSight's own two actions,
+   `ask` and `recommend`. Its baseline is IntelliSight's dashboard: each KPI as the standalone's card has it (the
+   average per period, the total, the latest period against the one before), a line per KPI, the top values of the
+   best dimension, the top routes and origin airports where the export has them, and revenue by each key dimension.
+   What to hold the export against comes beside it in `evidence`: the events expected
+   (`event`, `expected`), a second source's figures (`kpi`, `value`), a tracking specification (`page`, `event`).
+   What an export does not say (the consent state, the environment, a dashboard's address) is left empty, with a
+   check that says why. With no export it is served as before: it refuses a request alone, reports only what it
+   was handed, and its reporting build is a dry run. A release flow hands a run's `dataset` to its IntelliSight steps.
 2. **home**: the agent's own product ran it, when the pack has a home adapter and it is connected. Campaign
    Studio has one: set `CAF_PACK_CAMPAIGN_STUDIO_URL` and `CAF_PACK_CAMPAIGN_STUDIO_PASSCODE`, and pass
    `campaign_id`. Operator runs only; a customer's run never acts inside the operator's product.
@@ -262,7 +276,7 @@ orchestration designer at `/shop/designer`, the agent console at `/console`, the
 
 | Piece | What it does |
 | --- | --- |
-| Portal (`/portal`, operator token or a customer key) | One application over the whole layer, with a persistent band that says what is running, what waits for a decision and what ran today. **Overview**: live runs with a dot per step, the actions waiting for you (approve or reject from there), recent runs, the last 14 days as bars, the catalogue by kind of work. **Launch**: describe the outcome, preview the plan the orchestrator would run (the graph of steps, how it was chosen, warnings), then run it: the run opens live at once; or pick a flow or one agent and fill its declared inputs. **Runs**: every run kept, grouped by day and filtered by status, flow, agent or text; one run is its graph (long chains wrap onto bands; a running step glows and work flows along the live edges), a timeline of what ran in parallel and a live log; a step shows what it was given and where each value came from (the goal, a run input or an earlier step's output), the earlier work it could read, its output, files (previewed and downloadable), checks, model calls, held actions and its own activity; held actions are decided and a stalled run continued from the page. **Approvals**: every held action across runs. **Agents**: by the work they do, with a run form built from each agent's contract and the runs that used it. **Flows**: each as a graph with its inputs and history. **Health**: model, agent probe, connectors, packs. **Customers** (operator: who rents what, the demo customers, how each connects) or **My account** (customer: what is rented, usage, the four doors with ready-to-copy samples). ⌘K / Ctrl K searches agents, flows and runs, or takes a goal to run. Midnight and paper themes, shared with every other page |
+| Portal (`/portal`, operator token or a customer key) | One application over the whole layer, with a persistent band that says what is running, what waits for a decision and what ran today. **Overview**: live runs with a dot per step, the actions waiting for you (approve or reject from there), recent runs, the last 14 days as bars, the catalogue by kind of work. **Launch**: describe the outcome, preview the plan the orchestrator would run (the graph of steps, how it was chosen, warnings), then run it: the run opens live at once; or pick a flow or one agent and fill its declared inputs. **Runs**: every run kept, grouped by day and filtered by status, flow, agent or text; one run is its graph (long chains wrap onto bands; a running step glows and work flows along the live edges), a timeline of what ran in parallel and a live log; a step shows what it was given and where each value came from (the goal, a run input or an earlier step's output), the earlier work it could read, its output, files (previewed and downloadable), checks, model calls, held actions and its own activity; held actions are decided and a stalled run continued from the page. **Approvals**: every held action across runs. **Agents**: by the work they do, with a run form built from each agent's contract and the runs that used it. A result that carries chart-ready series (IntelliSight's dashboards, reports and answers) is drawn above its data, on the agent's page and on a run's step: a line per trend, ranked bars per breakdown, the headline figures as tiles, and under every chart its figures as a table. What a result's checks found that did not simply pass is listed with it. **Flows**: each as a graph with its inputs and history. **Health**: model, agent probe, connectors, packs. **Customers** (operator: who rents what, the demo customers, how each connects) or **My account** (customer: what is rented, usage, the four doors with ready-to-copy samples). ⌘K / Ctrl K searches agents, flows and runs, or takes a goal to run. Midnight and paper themes, shared with every other page |
 | Orchestration designer (`/shop/designer`, operator token) | A canvas: pick agents from the palette (grouped by the work they do; a pack agent carries its product's tag), click to chain them or drag them in, drag from one node's port to another to say "runs after", and set each step's action, purpose and input bindings in the inspector (suggestions for `$goal`, `${input.x}`, `${steps.s.output...}`). Check validates the flow, Test run executes it and lights each node, Save and Publish put it on sale. Built-in flows open read-only; Clone makes an editable copy. The console's "Save plan as flow" opens the plan here |
 | Runs | The portal's Runs view (`/portal#/runs`; the earlier `/shop/runs` address still opens it). The designer's Test run links to it, step by step |
 | Storefront (`/shop`, `/shop/agents/{id}`, `/shop/flows/{id}`) | Every agent and published flow with its contract, steps and stages, model steps, connectors and indicative price (`config/shop_catalog.yaml`); an access-request form |
@@ -394,7 +408,11 @@ and the limits of the starter sets: [`docs/AGENT_EVALUATION.md`](docs/AGENT_EVAL
   (running an agent inside its own product) is code: see `run_home` in `src/caf/packs/agent.py`. An agent whose
   work is arithmetic rather than judgement declares `code: module:function`; the function takes
   `(action_id, inputs, ctx)` and returns `{"summary", "result", "artifacts"?}` (`src/caf/accelerators/intellisight.py`
-  is the reference); raise `ValueError` for wrong input and the step fails with that message.
+  is the reference); raise `ValueError` for wrong input and the step fails with that message. It may return `None`
+  when the call carries nothing for it to compute on (the agent is then served as one with no code would be), and
+  it may name the `basis` of what it returns. A generated pack binds such a function, the actions it adds and what
+  to ask it in its quality file (`config/quality/<pack>.yaml`: `code`, `actions`, `use_cases`, `independence`), so
+  regenerating the pack keeps them: the SDLC Factory's IntelliSight is the reference.
 
 ## What was verified, and what needs your credentials
 
@@ -408,7 +426,16 @@ and the limits of the starter sets: [`docs/AGENT_EVALUATION.md`](docs/AGENT_EVAL
   VoyagerAI (`tests/test_intellisight_voyagerai.py`): the engine's totals, year-over-year, monthly series, rates and
   filtered reports checked against an independent sum over the sample's 1,800 rows; the flows hand the dataset on;
   wrong input fails plainly; every VoyagerAI stage's output reaches the next; the routers reach both packs without
-  moving the blueprint's goals. The designer was driven end to end in Chromium. People (`tests/test_identity.py`):
+  moving the blueprint's goals. The SDLC Factory's IntelliSight on those engines (`tests/test_intellisight_sdlc.py`):
+  each action against an independent sum of the sample, expected events, a second source and a tracking
+  specification held against it, the export as text, as a sample and as evidence, the agent with no export as it
+  was, `ask` and `recommend` on IntelliSight's own prompts with a stand-in model, a failed step failing plainly, and
+  the release flow handing the export on; the portal's charts were looked at in Chromium in both themes, with the
+  pointer, the keyboard and a narrow window. The dashboard was held against the standalone IntelliSight itself: its
+  page was run in Chromium on its two demo exports and on the bundled sample, and its 18 KPI cards (72 texts), the
+  576 points of its trend and KPI charts and its top-value panels came out the same as the engine's, to the digit.
+  The page's three CDN libraries (the CSV parser, the chart drawer, the Markdown renderer) were replaced by stand-ins
+  for that, since the build machine could not reach them. Not verified: a live model on `ask` and `recommend`. The designer was driven end to end in Chromium. People (`tests/test_identity.py`):
   sign-in end to end against a stand-in OpenID Connect provider, in tests and in Chromium; what each role may do; who
   decided a held action on REST, MCP and A2A; the audit log and its chain; the agent card's signature, also verified
   with the official A2A Python SDK. Evaluation (`tests/test_evaluation.py`): the scoring, the spend cap (against a

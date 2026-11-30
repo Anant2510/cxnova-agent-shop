@@ -16,7 +16,8 @@ Large contracts (the sample output per action) can live beside the pack as <pack
 {"<agent id>.<action id>": {"output_keys": [...], "artifacts": [...], "example": {...}}}.
 
 What an agent's numbers rest on is declared per action (`basis`), in the pack or in config/quality/<pack>.yaml (for a pack
-generated from another product's configuration, so a regeneration does not lose it):
+generated from another product's configuration, so a regeneration does not lose it; the same file names the code that
+serves an agent whose accelerator has its engines on this layer, see `_quality`):
 
     calculated  the agent's own code computes it from the data given: the same input gives the same output
     authored    the model writes, plans or reviews from what it is given; a count is a count of what it wrote
@@ -260,9 +261,12 @@ def quality_dir(settings: Any = None) -> Path:
 
 
 def _quality(pack_id: str) -> dict[str, Any]:
-    """config/quality/<pack>.yaml: {basis: {<basis>: ["agent.action" | "agent.*", ...]}, evidence: {"agent.action": [inputs]},
+    """config/quality/<pack>.yaml: {basis: {<basis>: ["agent.action" | "agent.*", ...]}, evidence: {"agent.action" | "agent.*": [inputs]},
     minimum: {agent: [inputs]}, selftest: {agent: {input: sample}}, inputs: {agent or "*": [input]}}; under evidence, "*"
-    names the inputs every measured action reads. For packs generated from another product's configuration; a hand-written pack declares these itself."""
+    names the inputs every measured action reads. For an agent whose accelerator has its engines on this layer it also names
+    them: {code: {agent: "module:function"}, actions: {agent: [the actions those engines add to its own]}, use_cases:
+    {agent: [what to ask it, shown first]}, independence: {agent: "who does its work, in one line for its page"}}. For packs
+    generated from another product's configuration; a hand-written pack declares these itself."""
     path = quality_dir() / f"{pack_id}.yaml"
     if not path.exists():
         return {}
@@ -285,7 +289,9 @@ def _load_pack(path: Path) -> Pack:
     for a in raw.get("agents") or []:
         a = dict(a)
         actions = []
-        for act in a.get("actions") or []:
+        own = [act if isinstance(act, str) else act.get("id") for act in a.get("actions") or []]
+        added = [dict(act) for act in (quality.get("actions") or {}).get(a.get("id")) or [] if act.get("id") not in own]
+        for act in list(a.get("actions") or []) + added:   # the agent's own, then what an engine on this layer adds to them
             act = {"id": act} if isinstance(act, str) else dict(act)
             ref = f"{a.get('id')}.{act['id']}"
             extra = contracts.get(ref) or {}
@@ -298,24 +304,29 @@ def _load_pack(path: Path) -> Pack:
                     if not act.get("basis"):
                         act["basis"] = basis_of[key]
             evidence_of = quality.get("evidence") or {}
-            if not act.get("evidence"):   # its own line, else the pack's line for every measured action
+            if not act.get("evidence"):   # its own line, else its agent's, else the pack's line for every measured action
                 if ref in evidence_of:
                     act["evidence"] = evidence_of[ref]
+                elif f"{a.get('id')}.*" in evidence_of:
+                    act["evidence"] = evidence_of[f"{a.get('id')}.*"]
                 elif "*" in evidence_of and act.get("basis") == "measured":
                     act["evidence"] = evidence_of["*"]
             actions.append(act)
         a["actions"] = actions
-        added = quality.get("inputs") or {}   # inputs a generated pack does not declare: the pack's ("*"), then the agent's own
+        added = quality.get("inputs") or {}   # inputs a generated pack does not declare: the agent's own, then the pack's ("*")
         have = {i.get("name") for i in a.get("inputs") or []}
-        extra_inputs = [dict(i) for key in ("*", a.get("id")) for i in added.get(key) or [] if i.get("name") not in have]
+        extra_inputs = [dict(i) for key in (a.get("id"), "*") for i in added.get(key) or [] if i.get("name") not in have]
         if extra_inputs:
             a["inputs"] = list(a.get("inputs") or []) + extra_inputs
-        for key in ("minimum", "selftest"):   # the least the agent runs on, and the sample its self-test runs on
+        for key in ("minimum", "selftest", "code", "independence"):   # the least it runs on, its self-test's sample, its engine here, who does its work
             if a.get("id") in (quality.get(key) or {}) and not a.get(key):
                 a[key] = quality[key][a["id"]]
+        asks = (quality.get("use_cases") or {}).get(a.get("id")) or []
+        if asks:   # what the engine makes it worth asking stands before what the product's configuration gave
+            a["use_cases"] = list(asks) + [u for u in a.get("use_cases") or [] if u not in asks]
         agents.append(a)
     ids = {a.get("id") for a in agents}
-    lost = sorted({str(n) for key in ("minimum", "selftest", "inputs") for n in (quality.get(key) or {}) if n != "*"} - ids)
+    lost = sorted({str(n) for key in ("minimum", "selftest", "inputs", "code", "actions", "use_cases", "independence") for n in (quality.get(key) or {}) if n != "*"} - ids)
     if lost:
         raise ValueError(f"config/quality/{head.get('id') or path.stem}.yaml names agents the pack does not have: {', '.join(lost[:8])}")
     stale = sorted(set(basis_of) - seen)

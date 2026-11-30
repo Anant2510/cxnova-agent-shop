@@ -14,6 +14,7 @@
   --cat-strategy: #6d46c9; --cat-content: #08807a; --cat-web: #b64c15; --cat-experimentation: #2563c9;
   --cat-design: #b0307a; --cat-engineering: #1f5fbf; --cat-quality: #2b6a4c; --cat-operations: #5a6475;
   --cat-compliance: #8f3a12; --cat-activation: #a86b0c; --cat-analytics: #0e7490; --cat-platform: #7a4b8f;
+  --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894;   /* chart series, in this order: told apart with and without colour vision, on --sheet */
   --font: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --r-ctl: 10px; --r-panel: 16px; --r-hero: 20px;
@@ -43,6 +44,7 @@
   --cat-strategy: #a78bfa; --cat-content: #2dd4bf; --cat-web: #fb923c; --cat-experimentation: #60a5fa;
   --cat-design: #f472b6; --cat-engineering: #7dd3fc; --cat-quality: #86efac; --cat-operations: #a5b4c4;
   --cat-compliance: #fca5a5; --cat-activation: #fbbf24; --cat-analytics: #22d3ee; --cat-platform: #c4b5fd;
+  --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888;
   --page: radial-gradient(1100px 520px at 88% -8%, rgba(143, 176, 255, .08), transparent 62%), #0b1020;
   --glass: rgba(18, 26, 51, .78); --glass-edge: rgba(255, 255, 255, .05);
   --sheen: linear-gradient(180deg, #141d39, #121a33);

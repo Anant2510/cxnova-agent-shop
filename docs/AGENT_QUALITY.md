@@ -98,7 +98,9 @@ Where it is declared:
 - a hand-written pack declares `basis`, `minimum`, `code_only`, `verify`, `selftest` and `capabilities` in its own YAML
   (`config/packs/voyagerai.yaml` is the reference);
 - a pack generated from another product's configuration is classified in an overlay, `config/quality/<pack>.yaml`
-  (`basis`, `evidence`, `minimum`, `selftest`), so regenerating the pack does not lose the classification;
+  (`basis`, `evidence`, `minimum`, `selftest`, `inputs`), so regenerating the pack does not lose the classification.
+  Where an agent's accelerator has its engines on this layer the overlay also puts them under the agent (`code`, the
+  `actions` they add, `use_cases`, `independence`);
 - the runtime is `src/caf/packs/inputs.py` (the input contract) and `serve()` in `src/caf/packs/agent.py`.
 
 ## Where each pack stands
@@ -110,7 +112,7 @@ Counts are actions by basis, from `caf agents audit`.
 | VoyagerAI | 8 | 7 | 3 | 0 | 0 | 1 | Fixed in this change |
 | IntelliSight | 5 | 4 | 1 | 0 | 0 | 0 | Already code; minimums declared |
 | Campaign Studio | 18 | 0 | 8 | 5 | 3 | 2 | Classified; five data agents have minimums |
-| SDLC Factory | 51 | 0 | 61 | 3 | 20 | 33 | Classified; honest dry runs; every agent takes `material` and `evidence` |
+| SDLC Factory | 51 | 1 | 62 | 3 | 20 | 33 | Classified; honest dry runs; every agent takes `material` and `evidence`; IntelliSight computes when given an export |
 | Marketing blueprint | 28 | own code and tests per agent | | | | | Demo-data runs now flagged |
 
 ### VoyagerAI: the mistake, and the fix
@@ -147,7 +149,7 @@ Inside the running studio these agents are computed by the studio (runner `home`
 
 ### SDLC Factory: classified, and what remains
 
-Every one of its 117 actions is classified. The 33 that run or change something (test runs, scans, deployments, Sitecore
+Every one of its 119 actions is classified (117 from the factory, and the two IntelliSight's engines add: below). The 33 that run or change something (test runs, scans, deployments, Sitecore
 edits) are dry runs on this layer: the model is told nothing was executed and to leave result values empty, and the result
 is flagged. The 20 that report measurements (site audits, analytics validation, accessibility review) are told to report
 only what is in their inputs.
@@ -182,6 +184,48 @@ that customer's release. None of that is in the catalog now (`src/caf/packs/gene
 Which product plays each role for a caller comes from that caller's **workspace**: their own estate, saved once
 (`caf shop workspace <customer> --template`, `--set`), and given to every pack agent they call as WORKSPACE, to them
 only. A fact about their estate that is not there is unknown to the agent, and it says so.
+
+**IntelliSight computes, given an export.** The factory's IntelliSight agent (`sdlc_intellisight`) had a skill and no
+code, while IntelliSight's engines were on this layer under the IntelliSight pack. So the agent with the accelerator's
+name could only repeat the measurements it was handed, and its page ran nothing IntelliSight does. The overlay now binds
+those engines to it (`code: caf.accelerators.intellisight_sdlc:run`), and gives it `dataset` (the export as CSV; a file on
+its page), `dataset_name` (a bundled sample) and what its own actions read (`question`, `fields`, `filters`, `grain`,
+`tolerance_pct`). Given an export, every action is computed in code on every row and the result says so (`calculated`):
+
+| Action | Declared | Given an export |
+|---|---|---|
+| `analytics_baseline` | measured | IntelliSight's dashboard: each KPI as its own card has it (the average per period, the total, the latest period against the one before) with year-over-year, a line per KPI, the top values of the best dimension, top routes and origin airports where the export has them, revenue by each key dimension, the funnel and its rates |
+| `build_reporting` | executed | the report itself: KPI definitions and chart-ready panels for the fields asked for (or the dashboard's), with filters. Built here, so it has no address in a BI tool, and it is not a dry run |
+| `analytics_implementation_review` | measured | every event and variable: whether it carries data, from when, until when; what stopped, what is empty, what holds one value |
+| `event_validation` | measured | what was received per event, against what `evidence` expected (`event`, `expected`: a number, true or false) |
+| `analytics_validation` | measured | the export's KPI totals against a second source's (`kpi`, `value` in `evidence`), within `tolerance_pct` |
+| `tracking_review` | measured | the events seen per page, against a specification (`page`, `event` in `evidence`), with the coverage |
+| `ask` | calculated | IntelliSight's own: the model plans the query, the engine computes it, the model writes the answer from the figures |
+| `recommend` | authored | IntelliSight's own: recommendations the model writes from the computed facts; with no model, the facts and no advice |
+
+What holds for it:
+
+- **what an export does not say stays unsaid.** The consent state, the environment and a dashboard's address are left
+  empty, each with a check that says why; the report suite is read only from a column that names it. An export with no
+  dates gets totals and no period, trend or year-over-year. A funnel rate that comes out below 0% or above 100% (the
+  export numbers its events another way) is flagged and kept out of the sentences. When the two years compared do not
+  cover the same months, a check says so;
+- **with an export, a figure is computed or it is not given.** If the engine cannot read the export, or the model step
+  of `ask` or `recommend` does not come back, the step fails with the reason. The runtime's usual stand-in (a model
+  when an agent's code breaks) would here be a model's reading of the file, so it is not used;
+- **evidence is taken for an export only when it is one**: a row per period, a time column and a measure an analytics
+  tool would name. A list of expected events, a second source's figures or a test report handed to a release flow is
+  not computed on;
+- **with no export it is as it was**: alone on a request it refuses, with records as evidence the model reports from
+  them (`measured`), and its reporting build is a dry run. A release flow hands a run's `dataset` or `dataset_name` to
+  its IntelliSight steps, which then compute. The factory's flows declare the request as their one input, so their
+  form in the portal does not ask for an export yet: it reaches a flow through the API (`POST /flows/{id}/run` with
+  `dataset` or `dataset_name` among the inputs).
+
+`caf agents audit` gives it a standing of its own (*calculates in code on the data it is given*), and the battery asks
+its reporting build again without the data to see that it does not claim to have built anything. The same four overlay
+keys would put any other accelerator's engine under its generated agent; `ctx.prompts_of` lets that engine's model
+steps use its own prompts and model routing while the run, the meter and the usage stay the agent's.
 
 What remains for this pack:
 

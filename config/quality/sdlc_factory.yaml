@@ -20,7 +20,7 @@ basis:
     - sdlc_devops_runbook.run_pipeline
     - sdlc_design_velocity.hifi_mockups          # creates the Figma file
     - sdlc_design_velocity.handoff_pack          # exports frames and assets from it
-    - sdlc_intellisight.build_reporting          # builds the dashboard
+    - sdlc_intellisight.build_reporting          # builds the dashboard (with no export given; see `code` below)
     - sdlc_sitecore_design_studio.responsive_preview   # renders and measures the preview
     - sdlc_sitecore_marketer_mcp.create_test_page      # creates and edits items in Sitecore
     - sdlc_sitecore_marketer_mcp.add_components
@@ -34,7 +34,7 @@ basis:
     - sdlc_factory_defect_logger.triage_and_log   # logs defects in the tracker
     - sdlc_factory_asana_sync.compile_generated_data   # writes the ticket
   measured:
-    - sdlc_intellisight.*                        # analytics baselines, event and tracking validation: observations of the live site
+    - sdlc_intellisight.*                        # analytics baselines, event and tracking validation: observations of the live site (with no export given; see `code` below)
     - sdlc_site_auditor.*                        # crawls: issues, broken links, cookies, performance baselines
     - sdlc_accessibility_validator.wcag_review   # automated findings on rendered pages
     - sdlc_quality_digital_workers.package_evidence   # evidence gathered from the runs
@@ -89,9 +89,39 @@ inputs:
       type: any
       file: [json, csv, txt]
       description: "What a tool or a system observed, to report from: a crawl export, a scan result, a test report, an analytics export. An agent that reports measurements reports only what is in here"
+  # IntelliSight's engines compute on an analytics export (see `code` below): these stand before the two above on its form
+  sdlc_intellisight:
+    - name: dataset
+      type: text
+      description: "The analytics export as CSV: Adobe Analytics Data Warehouse, GA4, any flat table with a date column. IntelliSight's engines compute on every row of it; without one the agent is modelled from the request and the evidence"
+    - name: dataset_name
+      description: "A bundled sample in place of your own export: xperion (an airline's 2023-2024 web analytics)"
+      example: xperion
+    - name: question
+      description: "What to ask the data, in plain words; the engine computes the answer on the full dataset"
+      actions: [ask]
+      example: "Which marketing channel brought the most booking revenue?"
+    - name: fields
+      type: list
+      description: "The report's panels, as columns or their labels: a metric becomes its series over time, a dimension its top values. Empty: the dashboard IntelliSight opens with"
+      actions: [build_reporting]
+    - name: filters
+      type: object
+      description: "Narrow the report's rows: {column: value}, {column: [values]}, {Date: {from, to}} or {column: {contains: text}}"
+      actions: [build_reporting]
+    - name: grain
+      description: "The period of the series"
+      choices: [weekly, monthly, yearly]
+      actions: [analytics_baseline, build_reporting, recommend]
+    - name: tolerance_pct
+      type: number
+      description: "How far a KPI may differ from the second source and still count as reconciled, in percent (1 when empty)"
+      actions: [analytics_validation]
 # A measured action reads `evidence`. Run alone without it, it refuses: nothing on this layer can crawl, scan or run a suite.
+# IntelliSight's actions read an export too, however it is handed over.
 evidence:
   "*": [evidence]
+  sdlc_intellisight.*: [dataset, dataset_name, evidence]
 # What the self-test of each agent whose first action reports measurements runs on: a small invented sample (a fictional
 # events site on example.com). None of it describes a real estate.
 selftest:
@@ -101,12 +131,9 @@ selftest:
       - {url: "https://www.example.com/events/tokyo/", status: 200, load_ms: 3920, lcp_ms: 4480, broken_links: 2, title: "", tags: [analytics], consent_banner: false}
       - {url: "https://www.example.com/events/tokyo/agenda", status: 404, load_ms: 310, lcp_ms: null, broken_links: 0, title: "Not found", tags: [], consent_banner: false}
       - {url: "https://www.example.com/events/register", status: 200, load_ms: 2210, lcp_ms: 2890, broken_links: 0, title: "Register", tags: [analytics, consent, forms], consent_banner: true}
-  sdlc_intellisight:
-    evidence:
-      - {page: /events/, event: page_view, expected: true, fired: true, hits_7d: 18420}
-      - {page: /events/register, event: form_start, expected: true, fired: true, hits_7d: 2310}
-      - {page: /events/register, event: form_submit, expected: true, fired: false, hits_7d: 0}
-      - {page: /events/tokyo/, event: video_play, expected: true, fired: true, hits_7d: 640}
+  sdlc_intellisight:      # its engines' own sample (sample_data/intellisight): the self-test computes, it does not model
+    request: "Baseline the site's analytics before the release: the KPIs, their trend and the conversion funnel."
+    dataset_name: xperion
   sdlc_quality_digital_workers:
     evidence:
       suite: "Events hub regression"
@@ -147,3 +174,53 @@ selftest:
       - {name: OptanonConsent, domain: .example.com, set_by: "consent platform", expiry_days: 365}
       - {name: mkto_trk, domain: .example.com, set_by: "marketing automation", expiry_days: 730}
       - {name: session_id, domain: www.example.com, set_by: "first-party application", expiry_days: 0}
+
+# IntelliSight is an accelerator whose engines are on this layer (src/caf/accelerators/intellisight.py: the data interpreter,
+# the analytics engine, custom reports, the decision layer, conversational analytics). The factory's agent of that name is
+# served by them whenever it is given an analytics export (src/caf/accelerators/intellisight_sdlc.py): its six actions are
+# then computed in code on every row, and the result says so (its basis in force is `calculated`, not the one declared
+# above). With no export its code passes, and the agent is modelled as every other agent of this pack is: it reports only
+# the measurements handed to it, refuses on a request alone, and its reporting build is a dry run.
+code:
+  sdlc_intellisight: caf.accelerators.intellisight_sdlc:run
+independence:
+  sdlc_intellisight: >-
+    Declared in the SDLC Factory pack. Given an analytics export, IntelliSight's own engines compute its work in code on this layer, on every row,
+    and the model is asked only for judgement; with no export it is modelled on this layer's model from the measurements handed to it
+# What those engines add to the agent's six actions: IntelliSight's own chat and decision layer. Both need the export.
+# The figures in the two examples are the bundled sample's own (dataset_name: xperion).
+actions:
+  sdlc_intellisight:
+    - id: ask
+      title: Ask the data
+      basis: calculated          # the model writes a query plan and narrates; the engine computes the answer
+      produces: [answer, chart]
+      output_keys: [answer_markdown, chart, charts, computed, plan, follow_ups, method]
+      example:
+        summary: "Direct brought the most booking revenue: 53,078.48 of 241,063.06."
+        result:
+          method: model
+          answer_markdown: "**Direct** brought the most booking revenue: 53,078.48 of 241,063.06 over 2023-01-01 to 2024-12-31."
+          plan: {metrics: [event9], dimension: eVar4, grain: none, filters: {}, top: 10, compare_years: true, chart: bar, note: ""}
+          computed: {rows_in_scope: 1800, rows_total: 1800, metrics: [{column: event9, label: Booking Revenue, total: 241063.06}]}
+          chart: {type: bar, title: Booking Revenue by Marketing Channel, labels: [Direct, Paid Search - Non-Brand, Organic Search], datasets: [{label: Booking Revenue, data: [53078.48, 39112.5, 33314.64]}]}
+          charts: [{type: bar, title: Booking Revenue by Marketing Channel, labels: [Direct, Paid Search - Non-Brand, Organic Search], datasets: [{label: Booking Revenue, data: [53078.48, 39112.5, 33314.64]}]}]
+          follow_ups: ["How did that channel's revenue change year over year?"]
+    - id: recommend
+      title: Recommendations
+      basis: authored            # written from the computed facts (one model call; with no model, the facts alone, and the result says calculated)
+      produces: [recommendations]
+      output_keys: [recommendations, method, based_on]
+      example:
+        summary: "1 recommendation(s) written from the computed facts of 2023-01-01 to 2024-12-31"
+        result:
+          method: model
+          recommendations:
+            - {title: "Cart abandonment at 98.02%", priority: high, insight: "(cart additions - purchases) / cart additions is 98.02% over 2023 and 2024.", recommendation: "Find the step of the checkout where most carts are left, on mobile first.", metric: cart abandonment rate}
+          based_on: {period: {from: "2023-01-01", to: "2024-12-31", year1: "2023", year2: "2024"}, rows: 1800, kpis: [Page Views, Visits, Unique Visitors, Booking Revenue, Bookings, Cart Additions]}
+# What to ask it, shown first on its page: what an agent that computes on an export is asked.
+use_cases:
+  sdlc_intellisight:
+    - "Baseline the site's analytics from this export before the release: the KPIs, their trend and the conversion funnel"
+    - "Which events and variables in this export carry no data, and since when?"
+    - "Which marketing channel brought the most booking revenue, and how did it change year over year?"

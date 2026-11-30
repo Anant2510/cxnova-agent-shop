@@ -390,14 +390,31 @@ def yoy(ds: Dataset, metric: str) -> dict[str, Any]:
             "year2_total": round(s2, 2), "yoy_pct": round((s2 - s1) / s1 * 100, 1) if s1 > 0 else None}
 
 
+PER_PERIOD = ("periods", "per_period", "last_period", "last_total", "previous_period", "previous_total", "period_change_pct")
+
+
+def per_period(s: dict[str, list] | None) -> dict[str, Any]:
+    """What IntelliSight's KPI card says of a series (renderKPIs): how many periods it runs over, the average per period, and
+    the latest period against the one before it. No change is given when the earlier period is zero."""
+    values = (s or {}).get("values") or []
+    if not values:
+        return {}
+    labels, n = s["labels"], len(values)   # type: ignore[index]
+    out: dict[str, Any] = {"periods": n, "per_period": round(sum(values) / n, 2), "last_period": labels[-1], "last_total": values[-1]}
+    if n >= 2:
+        out.update({"previous_period": labels[-2], "previous_total": values[-2],
+                    "period_change_pct": round((values[-1] - values[-2]) / values[-2] * 100, 1) if values[-2] > 0 else None})
+    return out
+
+
 def analyse(ds: Dataset, *, grain: str = "monthly", metrics: list[str] | None = None, dimensions: list[str] | None = None) -> dict[str, Any]:
     """Everything the dashboard and the recommendation prompt compute (renderDash, genRecs): KPI totals with year-over-year,
     the period series of each KPI, breakdowns of the key dimensions, the conversion funnel and its derived rates."""
     kpis = [c for c in (metrics or []) if c in ds.columns] or ds.best_kpis()
     years = ds.years()
     y1, y2 = (years[-2], years[-1]) if len(years) >= 2 else (None, None)
-    kpi_rows = [yoy(ds, k) for k in kpis]
     trend = {k: series(ds, k, grain) for k in kpis[:6]}
+    kpi_rows = [{**yoy(ds, k), **per_period(trend.get(k))} for k in kpis]   # the year's totals, and the dashboard card's own figures
     bank = ds.industry == "Banking & Financial Services"
     rev = "event9" if "event9" in ds.events else ("event26" if "event26" in ds.events else None)
     dims = [d for d in (dimensions or []) if d in ds.columns] or [d for d in KEY_DIMS["banking" if bank else "airline"] if d in ds.columns]
@@ -538,6 +555,8 @@ def _plain_recommendations(analysis: dict[str, Any]) -> list[dict[str, Any]]:
 def _for_prompt(analysis: dict[str, Any]) -> dict[str, Any]:
     """The analysis without the long series: what the recommendation prompt needs, small enough to send."""
     keep = {k: v for k, v in analysis.items() if k != "series"}
+    if isinstance(keep.get("kpis"), list):   # (the card's month-on-month figures are the dashboard's, not the prompt's)
+        keep["kpis"] = [{k: v for k, v in row.items() if k not in PER_PERIOD} if isinstance(row, dict) else row for row in keep["kpis"]]
     keep["series_note"] = "monthly series omitted; totals, year-over-year, breakdowns, funnel and rates are exact"
     return keep
 

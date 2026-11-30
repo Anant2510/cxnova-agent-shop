@@ -101,6 +101,214 @@
     return h("div", null, el, h("button", { class: "btn sm ghost", type: "button", onclick: (e) => { el.textContent = s; e.target.remove(); } }, "show all"));
   }
 
+  // ------------------------------------------------------------------------------------------------ charts
+  // A result that carries chart-ready series ({type, title, labels, datasets: [{label, data}]}, as IntelliSight's engines
+  // emit them) is drawn: a line per series over time, ranked bars for a breakdown, and the headline figures as tiles.
+  // Every figure drawn is also in the table under its chart, and a label is data: it is only ever set as text.
+  const SVG = "http://www.w3.org/2000/svg", SERIES_MAX = 3, BARS_MAX = 12, CHARTS_MAX = 16, UNLIKE = 5;
+  function sv(tag, attrs, ...kids) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
+    for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return el;
+  }
+  const isNum = (v) => typeof v === "number" && isFinite(v);
+  const minus = (s) => String(s).replace(/^-/, "−");
+  function figure(v) { return isNum(v) ? minus(v.toLocaleString(undefined, v && Math.abs(v) < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: Math.abs(v) < 1000 ? 2 : 0 })) : "—"; }
+  function compact(v) {   // 1,284 / 12.9K / 4.2M: one style for a tile, a tick and a label at the end of a line
+    if (!isNum(v)) return "—";
+    const a = Math.abs(v), cut = (x, unit) => minus((Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString() + unit);
+    return a >= 1e9 ? cut(v / 1e9, "B") : a >= 1e6 ? cut(v / 1e6, "M") : a >= 1e4 ? cut(v / 1e3, "K") : figure(v);
+  }
+  function scaleOf(values) {   // an axis from zero, so a level reads as a level, in three or four even steps
+    const top = Math.max(0, ...values), bottom = Math.min(0, ...values), raw = ((top - bottom) || 1) / 4;
+    const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p, step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+    const a = Math.floor(bottom / step), b = Math.max(a + 1, Math.ceil(top / step)), ticks = [];
+    for (let k = a; k <= b; k++) ticks.push(Number((k * step).toPrecision(12)));
+    return { lo: a * step, hi: b * step, ticks };
+  }
+  function asChart(x) {   // a chart specification, made safe to draw: text labels, numbers or gaps; three series drawn, every one in its table
+    if (!x || typeof x !== "object" || Array.isArray(x) || !Array.isArray(x.labels) || !x.labels.length || !Array.isArray(x.datasets)) return null;
+    const num = (v) => v === null || v === undefined || v === "" || typeof v === "boolean" || !isNum(Number(v)) ? null : Number(v);
+    const sets = x.datasets.filter((d) => d && Array.isArray(d.data) && d.data.some((v) => num(v) !== null));
+    if (!sets.length) return null;
+    const labels = x.labels.map((l) => String(l === null || l === undefined ? "" : l));
+    const table = sets.slice(0, 12).map((d, i) => ({ name: String(d.label || (sets.length > 1 ? "Series " + (i + 1) : "")), data: labels.map((_, j) => num(d.data[j])) })), series = table.slice(0, SERIES_MAX);
+    return { type: String(x.type || "bar").toLowerCase(), title: String(x.title || series[0].name || "Chart"), labels, series, table, left: table.length - series.length };
+  }
+  function chartsIn(output) {   // the charts a result lists (result.charts, else its one result.chart); else every chart it carries anywhere, once
+    const found = [], seen = new Set(), res = output && output.result && typeof output.result === "object" ? output.result : {};
+    const listed = Array.isArray(res.charts) && res.charts.some(asChart) ? res.charts : asChart(res.chart) ? [res.chart] : null;
+    (function walk(v, depth) {
+      if (!v || typeof v !== "object" || depth > 5 || found.length >= 60) return;
+      if (Array.isArray(v)) { v.slice(0, 80).forEach((x) => walk(x, depth + 1)); return; }
+      const c = asChart(v);
+      if (c) { const sig = JSON.stringify([c.type, c.title, c.labels, c.series]); if (!seen.has(sig)) { seen.add(sig); found.push(c); } return; }
+      Object.values(v).forEach((x) => walk(x, depth + 1));
+    })(listed || output, 0);
+    return found.flatMap(apart);
+  }
+  function apart(c) {   // measures of unlike size never share an axis: each gets a chart of its own, side by side
+    if (c.type !== "line" || c.table.length < 2) return [c];
+    const peaks = c.table.map((s) => Math.max(0, ...s.data.filter(isNum).map(Math.abs)));
+    if (Math.max(...peaks) <= UNLIKE * Math.max(Math.min(...peaks), 1e-9)) return [c];
+    const lead = c.table[0].name, named = lead && c.title.indexOf(lead) >= 0;   // "Visits by month", of visits and bookings: "Visits by month", "Bookings by month"
+    return c.table.map((s) => ({ type: "line", title: !s.name ? c.title : named ? c.title.replace(lead, () => s.name) : s.name + " (" + c.title + ")", labels: c.labels, series: [s], table: [s], left: 0 }));
+  }
+  function tip(fig) { const t = h("div", { class: "viz-tip hidden", role: "status" }); fig.append(t); return t; }
+  function tipRows(t, head, rows) {   // values lead, names follow
+    clear(t).append(h("div", { class: "x" }, head), ...rows.map((r) => h("div", { class: "r" }, r.key ? h("i", { class: "viz-key " + r.key }) : null, h("b", null, r.value), r.name ? h("span", null, r.name) : null)));
+    t.classList.remove("hidden");
+  }
+  function figuresOf(c) {   // the chart as a table: nothing is readable only by pointing at it
+    const rows = c.labels.slice(0, 400);
+    return h("details", { class: "viz-figures" }, h("summary", null, "Figures"),
+      h("div", { class: "scroll" }, h("table", null, h("thead", null, h("tr", null, h("th", null, ""), c.table.map((s) => h("th", null, s.name || c.title)))),
+        h("tbody", null, rows.map((l, i) => h("tr", null, h("td", null, l), c.table.map((s) => h("td", null, figure(s.data[i]))))))),
+        c.labels.length > rows.length ? h("p", { class: "xs muted" }, "The first " + rows.length + " of " + c.labels.length + " rows; the output below has them all.") : null));
+  }
+  function lineChart(c) {
+    const n = c.labels.length, one = c.series.length === 1, all = c.series.flatMap((s) => s.data).filter(isNum), scale = scaleOf(all);
+    const last = (s) => { for (let i = n - 1; i >= 0; i--) if (isNum(s.data[i])) return i; return -1; };
+    const short = (l, most) => l.length > most ? l.slice(0, most - 1) + "…" : l;
+    const said = c.title + ": " + c.series.map((s) => (one ? "" : s.name + " ") + compact(s.data[last(s)]) + " at " + c.labels[Math.max(0, last(s))]).join("; ") + ". " + n + " points, " + c.labels[0] + " to " + c.labels[n - 1] + ". Arrow keys read each point.";
+    const svg = sv("svg", { class: "viz-plot", role: "img", tabindex: "0", "aria-label": said }), box = h("div", { class: "viz-box" }, svg);
+    const fig = h("figure", { class: "viz-fig" }, h("figcaption", null, c.title), box,
+      one ? null : h("div", { class: "viz-legend" }, c.series.map((s, k) => h("span", null, h("i", { class: "viz-key viz-c" + (k + 1) }), s.name)), c.left ? h("span", { class: "muted" }, "and " + c.left + " more under Figures") : null), figuresOf(c));
+    const t = tip(fig);
+    let at = -1, g = null, cross = null, dots = [];
+    function draw(width) {
+      const W = Math.max(200, Math.round(width)), H = Math.round(Math.max(136, Math.min(210, W * 0.42))), told = !one && W >= 340;
+      const ends = c.series.map((s) => last(s)), endText = c.series.map((s, k) => one ? compact(s.data[ends[k]]) : short(s.name, 16));
+      const m = { l: 10 + 6.2 * Math.max(...scale.ticks.map((v) => compact(v).length)), r: one || told ? 14 + 6.3 * Math.max(...endText.map((x) => x.length)) : 10, t: 10, b: 24 };
+      const step = n > 1 ? (W - m.l - m.r) / (n - 1) : 0, x = (i) => n > 1 ? m.l + i * step : (m.l + W - m.r) / 2, y = (v) => m.t + (H - m.t - m.b) * (1 - (v - scale.lo) / (scale.hi - scale.lo));
+      g = { W, m, step, x, y };
+      clear(svg); svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+      scale.ticks.forEach((v) => svg.append(sv("line", { class: v === 0 ? "axis" : "grid", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }), sv("text", { x: m.l - 6, y: y(v) + 3.5, "text-anchor": "end" }, compact(v))));
+      // the periods named under the axis: the first, the last, and as many between, evenly apart, as fit without touching
+      const spans = [], gap = 12, wide = (l) => 6.1 * l.length, widest = Math.max(...c.labels.map((l) => wide(short(l, 12))));
+      const name = (i) => { const l = short(c.labels[i], 12), w = wide(l), a = i === 0 ? x(i) : i === n - 1 ? x(i) - w : x(i) - w / 2;
+        if (spans.some(([s, e]) => a < e + gap && a + w > s - gap)) return; spans.push([a, a + w]);
+        svg.append(sv("text", { x: x(i), y: H - 7, "text-anchor": i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, l)); };
+      name(0); if (n > 1) name(n - 1);
+      const named = Math.max(2, Math.min(n, 1 + Math.floor((W - m.l - m.r) / (1.5 * widest + gap))));
+      for (let j = 1; j < named - 1; j++) name(Math.round(j * (n - 1) / (named - 1)));
+      c.series.forEach((s, k) => {
+        let d = "", pen = false;
+        s.data.forEach((v, i) => { if (!isNum(v)) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
+        if (one && all.length === n && n > 1) svg.append(sv("path", { class: "wash viz-f1", d: "M" + x(0).toFixed(1) + " " + y(0).toFixed(1) + s.data.map((v, i) => "L" + x(i).toFixed(1) + " " + y(v).toFixed(1)).join("") + "L" + x(n - 1).toFixed(1) + " " + y(0).toFixed(1) + "Z" }));
+        svg.append(sv("path", { class: "line viz-s" + (k + 1), d }));
+        s.data.forEach((v, i) => { if (isNum(v) && !isNum(s.data[i - 1]) && !isNum(s.data[i + 1]) && i !== ends[k]) svg.append(sv("circle", { class: "viz-f" + (k + 1), cx: x(i), cy: y(v), r: 2 })); });   // a point with a gap on both sides
+        if (ends[k] >= 0) svg.append(sv("circle", { class: "dot viz-f" + (k + 1), cx: x(ends[k]), cy: y(s.data[ends[k]]), r: 4 }));
+      });
+      // what each line is, said where it ends: its value when it is the only one, its name when there are several and room
+      if (one || told) {
+        const tags = c.series.map((s, k) => ({ k, y: ends[k] >= 0 ? y(s.data[ends[k]]) : null })).filter((e) => e.y !== null).sort((a, b) => a.y - b.y);
+        tags.forEach((e, i) => { if (i && e.y - tags[i - 1].y < 12) e.y = tags[i - 1].y + 12; });   // two lines that end together: their names one under the other
+        const over = tags.length ? Math.max(0, tags[tags.length - 1].y - (H - m.b)) : 0;
+        tags.forEach((e) => svg.append(sv("text", { class: "end", x: x(ends[e.k]) + 8, y: e.y - over + 3.5 }, endText[e.k])));
+      }
+      cross = sv("line", { class: "cross", y1: m.t, y2: H - m.b, visibility: "hidden" });
+      dots = c.series.map((s, k) => sv("circle", { class: "dot viz-f" + (k + 1), r: 4, visibility: "hidden" }));
+      svg.append(cross, ...dots);
+      if (at >= 0) show(at);
+    }
+    function show(i) {
+      if (!g) return;
+      at = Math.max(0, Math.min(n - 1, i));
+      cross.setAttribute("x1", g.x(at)); cross.setAttribute("x2", g.x(at)); cross.setAttribute("visibility", "visible");
+      c.series.forEach((s, k) => { const v = s.data[at]; dots[k].setAttribute("visibility", isNum(v) ? "visible" : "hidden"); if (isNum(v)) { dots[k].setAttribute("cx", g.x(at)); dots[k].setAttribute("cy", g.y(v)); } });
+      tipRows(t, c.labels[at], c.series.map((s, k) => ({ key: "viz-c" + (k + 1), value: figure(s.data[at]), name: one ? "" : s.name })));
+      const left = box.offsetLeft + g.x(at);
+      t.style.top = (box.offsetTop + 4) + "px"; t.style.left = Math.max(0, g.x(at) > g.W / 2 ? left - t.offsetWidth - 10 : Math.min(left + 10, fig.clientWidth - t.offsetWidth - 4)) + "px";
+    }
+    const hide = () => { at = -1; if (cross) cross.setAttribute("visibility", "hidden"); dots.forEach((d) => d.setAttribute("visibility", "hidden")); t.classList.add("hidden"); };
+    const point = (e) => { if (g) show(Math.round((e.clientX - svg.getBoundingClientRect().left - g.m.l) / (g.step || 1))); };
+    svg.addEventListener("pointermove", point); svg.addEventListener("pointerdown", point);   // (a tap on a touch screen moves nothing)
+    svg.addEventListener("pointerleave", () => { if (document.activeElement !== svg) hide(); });
+    svg.addEventListener("blur", hide);
+    svg.addEventListener("focus", () => { if (at < 0 && svg.matches(":focus-visible")) show(n - 1); });
+    svg.addEventListener("keydown", (e) => {
+      const to = e.key === "ArrowLeft" ? (at < 0 ? n - 1 : at) - 1 : e.key === "ArrowRight" ? (at < 0 ? n - 1 : at) + 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+      if (to !== null) { e.preventDefault(); show(to); } else if (e.key === "Escape") hide();
+    });
+    fitted(box, draw);
+    return fig;
+  }
+  // A plot is drawn at the width its box has, so its text stays the size the page sets: again whenever that width changes.
+  function fitted(box, draw) {
+    let was = 0;
+    const fit = () => { const w = box.clientWidth; if (w > 0 && Math.abs(w - was) >= 1) { was = w; draw(w); } };
+    if (!window.ResizeObserver) { draw(520); setTimeout(fit, 0); return; }
+    const seen = new ResizeObserver(() => { if (box.isConnected) fit(); else if (was) seen.disconnect(); });   // a chart that has left the page is let go
+    seen.observe(box);
+  }
+  function barChart(c) {   // ranked bars: a breakdown's names are long, and its parts are read against each other
+    const parts = c.type === "pie" || c.type === "doughnut", shown = c.labels.slice(0, BARS_MAX), multi = c.series.length > 1;
+    const peak = Math.max(0, ...c.series.flatMap((s) => s.data.slice(0, shown.length)).filter(isNum).map(Math.abs)) || 1;
+    const whole = c.series[0].data.filter(isNum).reduce((a, b) => a + Math.max(0, b), 0);
+    const share = (v) => parts && !multi && isNum(v) && v >= 0 && whole > 0 ? Math.round(v / whole * 1000) / 10 + "%" : "";   // only of a chart of the parts of a whole: a ranked list may be the largest few of many
+    const valueOf = (i) => { const v = c.series[0].data[i]; return compact(v) + (share(v) ? " · " + share(v) : ""); };
+    const fig = h("figure", { class: "viz-fig" }, h("figcaption", null, c.title)), t = tip(fig);
+    const rows = shown.map((l, i) => h("div", { class: "viz-row", role: "listitem", "aria-label": (l || "no value") + ": " + c.series.map((s) => (multi ? s.name + " " : "") + figure(s.data[i])).join(", ") + (share(c.series[0].data[i]) ? ", " + share(c.series[0].data[i]) + " of the whole" : "") },
+      h("span", { class: "viz-cat", title: l }, l || "—"),
+      h("span", { class: "viz-track" + (multi ? " multi" : "") }, c.series.map((s, k) => h("i", { class: "viz-bar viz-b" + (k + 1) + (!isNum(s.data[i]) ? " none" : s.data[i] < 0 ? " neg" : ""), style: "width:" + (isNum(s.data[i]) ? Math.abs(s.data[i]) / peak * 100 : 0).toFixed(2) + "%" }))),
+      multi ? null : h("span", { class: "viz-val" }, valueOf(i))));
+    const list = h("div", { class: "viz-rows", role: "list", tabindex: "0", "aria-label": c.title + ": " + shown.length + (c.labels.length > shown.length ? " of " + c.labels.length : "") + " rows, first " + (shown[0] || "no value") + " at " + figure(c.series[0].data[0]) + ". Arrow keys read each row.",
+      style: "--cat:" + Math.min(26, Math.max(4, ...shown.map((l) => l.length)) + 1) + "ch;--val:" + (multi ? "0px" : Math.max(...shown.map((_, i) => valueOf(i).length)) + 0.5 + "ch") }, rows);
+    let at = -1;
+    const hide = () => { at = -1; rows.forEach((r) => r.classList.remove("on")); t.classList.add("hidden"); };
+    const show = (i) => {
+      at = Math.max(0, Math.min(rows.length - 1, i)); rows.forEach((r, j) => r.classList.toggle("on", j === at));
+      const row = rows[at], v = c.series[0].data[at];
+      tipRows(t, shown[at] || "no value", c.series.map((s, k) => ({ key: "box viz-b" + (k + 1), value: figure(s.data[at]), name: multi ? s.name : share(v) ? share(v) + " of the whole" : "" })));
+      t.style.top = (list.offsetTop + row.offsetTop + row.offsetHeight + 2) + "px"; t.style.left = Math.max(0, fig.clientWidth - t.offsetWidth - 10) + "px";   // at the right, clear of the names of the rows below
+    };
+    rows.forEach((row, i) => { row.addEventListener("pointerenter", () => show(i)); row.addEventListener("pointerleave", () => { if (document.activeElement !== list) hide(); }); });
+    list.addEventListener("focus", () => { if (at < 0 && list.matches(":focus-visible")) show(0); });
+    list.addEventListener("blur", hide);
+    list.addEventListener("keydown", (e) => {
+      const to = e.key === "ArrowUp" ? (at < 0 ? 0 : at - 1) : e.key === "ArrowDown" ? at + 1 : e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : null;
+      if (to !== null) { e.preventDefault(); show(to); } else if (e.key === "Escape") hide();
+    });
+    fig.append(list);
+    if (multi) fig.append(h("div", { class: "viz-legend" }, c.series.map((s, k) => h("span", null, h("i", { class: "viz-key box viz-b" + (k + 1) }), s.name))));
+    if (c.labels.length > shown.length) fig.append(h("p", { class: "xs muted", style: "margin:4px 0 0" }, "The first " + shown.length + " of " + c.labels.length + "; the rest are under Figures."));
+    fig.append(figuresOf(c));
+    return fig;
+  }
+  function tileNum(v) {   // a headline figure as IntelliSight's own cards write one: 16.2K, 389.2K, 1.5M
+    if (!isNum(v)) return "—";
+    const a = Math.abs(v), one = (x, unit) => minus((Math.round(x * 10) / 10).toFixed(1) + unit);
+    return a >= 1e9 ? one(v / 1e9, "B") : a >= 1e6 ? one(v / 1e6, "M") : a >= 1e3 ? one(v / 1e3, "K") : figure(v);
+  }
+  // The headline figures a result computed, as tiles. A KPI of a dashboard ({label, total, per_period, periods, period_change_pct,
+  // yoy_pct ...}) reads as IntelliSight's own card does: the average per period, the total and how many periods it is of, the
+  // latest period against the one before; then the year against the year before. A bare {label or name, total} is its total.
+  function kpiTiles(output) {
+    const res = (output && output.result) || {}, list = [res.kpis, res.kpi_definitions, output && output.kpis].find(Array.isArray);
+    if (!list) return null;
+    const tiles = list.filter((k) => k && typeof k === "object" && (k.label || k.name) && isNum(k.total)).slice(0, 8);
+    if (!tiles.length) return null;
+    const unit = { weekly: "week", monthly: "month", yearly: "year" }[String(res.grain || "")] || "period", signed = (p) => (p > 0 ? "+" : "") + minus(p) + "%";
+    return h("div", { class: "viz-kpis" }, tiles.map((k) => {
+      const name = String(k.label || k.name), per = isNum(k.per_period) && k.periods > 0, lead = per ? k.per_period : k.total;
+      return h("div", { class: "viz-kpi" }, h("div", { class: "l", title: name }, name, per ? " (per " + unit + ")" : null), h("div", { class: "v", title: figure(lead) }, tileNum(lead)),
+        per ? h("div", { class: "d", title: figure(k.total) }, "Total " + tileNum(k.total) + " · " + k.periods + " " + unit + (k.periods === 1 ? "" : "s")) : null,
+        isNum(k.period_change_pct) && k.last_period && k.previous_period ? h("div", { class: "d" }, signed(k.period_change_pct) + ", " + k.last_period + " vs " + k.previous_period) : null,
+        isNum(k.yoy_pct) && k.year1 && k.year2 ? h("div", { class: "d" }, signed(k.yoy_pct) + ", " + k.year2 + " vs " + k.year1) : null);
+    }));
+  }
+  function vizOf(output) {   // what a result has to show, above its data: tiles, then its charts side by side
+    if (!output || typeof output !== "object") return null;
+    const charts = chartsIn(output), tiles = kpiTiles(output);
+    if (!charts.length && !tiles) return null;
+    const grid = h("div", { class: "viz-grid" }), draw = (c) => c.type === "line" && c.labels.length > 1 ? lineChart(c) : barChart(c);
+    charts.slice(0, CHARTS_MAX).forEach((c) => grid.append(draw(c)));
+    const more = charts.length > CHARTS_MAX ? h("button", { class: "btn sm", type: "button", onclick: (e) => { charts.slice(CHARTS_MAX).forEach((c) => grid.append(draw(c))); e.currentTarget.remove(); } }, "Show the other " + (charts.length - CHARTS_MAX) + " charts") : null;
+    return h("div", { class: "viz" }, tiles, charts.length ? grid : null, more);
+  }
+
   // ------------------------------------------------------------------------------------------------ data
   const D = { agents: [], byId: {}, packs: [], flows: [], runs: [], approvals: [], stats: null, host: null, me: null, who: null, operator: false, live: {}, ready: false };
   let liveTimer = null;
@@ -870,6 +1078,7 @@
       groundsOf(r),
       (prov.degraded_reasons || []).length ? h("div", { class: "notice warn small" }, h("strong", null, "Degraded: "), h("ul", { style: "margin:4px 0 0;padding-left:18px" }, prov.degraded_reasons.map((x) => h("li", null, x)))) : null,
       (r.warnings || []).length ? h("div", { class: "notice warn small" }, h("strong", null, "Warnings: "), h("ul", { style: "margin:4px 0 0;padding-left:18px" }, r.warnings.map((x) => h("li", null, x)))) : null,
+      vizOf(r.output),
       h("div", { class: "row" }, h("h4", null, "Output"), h("span", { class: "right row" },
         h("button", { class: "btn sm", type: "button", onclick: () => copy(JSON.stringify(r.output, null, 2)) }, "Copy JSON"),
         h("button", { class: "btn sm", type: "button", onclick: () => saveBlob(new Blob([JSON.stringify(r.output, null, 2)], { type: "application/json" }), s.id + "-output.json") }, "Download JSON"))),
@@ -883,6 +1092,16 @@
       return h("div", { class: "f" }, h("div", null, h("div", { class: "strong small" }, name), h("div", { class: "xs muted" }, [a.description, a.mime, a.size ? Math.round(a.size / 102.4) / 10 + " KB" : ""].filter(Boolean).join(", "))),
         h("div", { class: "row" }, h("button", { class: "btn sm", type: "button", onclick: () => preview(rel, a.mime, name) }, "Preview"), h("button", { class: "btn sm", type: "button", onclick: () => download(rel, name) }, "Download")));
     })), h("div", { class: "preview", id: "preview" }));
+  }
+  // On an agent's page, what its checks found that did not simply pass: a warning, a failure, a note on what the result
+  // leaves unsaid or what else it could be given. (A run's page has every check under Checks.)
+  function findingsOf(r) {
+    const all = (r.checks || []).filter((c) => c && c.message), found = all.filter((c) => c.status !== "pass"), order = { fail: 0, warn: 1, info: 2 };
+    if (!found.length) return null;
+    const shown = found.slice().sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).slice(0, 8), passed = all.length - found.length;
+    const rest = [found.length > shown.length ? "and " + (found.length - shown.length) + " more" : "", passed ? passed + (passed === 1 ? " check passed" : " checks passed") : ""].filter(Boolean).join("; ");
+    return h("div", { class: "findings" }, shown.map((c) => h("div", { class: "small" }, h("span", { class: "chip " + (c.status === "fail" ? "bad" : c.status === "warn" ? "warn" : "") }, c.status), " ",
+      c.rule ? h("strong", null, String(c.rule).replace(/_/g, " ") + ": ") : null, c.message)), rest ? h("p", { class: "xs muted", style: "margin:0" }, rest) : null);
   }
   function checksTab(s) {
     const cs = (s.result && s.result.checks) || [];
@@ -1009,6 +1228,7 @@
     }
     return [k + "-template.json", (typeof example === "string" ? example : JSON.stringify(example, null, 2)) + "\n", "application/json"];
   }
+  const DESC_MAX = 320;   // a field's description on a form, in characters
   function fileField(k, lbl, desc, values, onChange, required, formats, example) {
     FILE_KEYS.add(k);
     const fmts = formats && formats.length ? formats : ["csv", "txt"], names = fmts.map((f) => f.toUpperCase()).join(", ");
@@ -1025,8 +1245,22 @@
     const paste = h("textarea", { class: "hidden", style: "min-height:70px", placeholder: "Paste the " + names + " text", oninput: (e) => { const v = e.target.value.trim(); if (v) values[k] = v; else delete values[k]; attached(v ? "pasted text, " + countOf(v) : ""); } });
     const tpl = example === undefined || example === null ? null : h("button", { class: "btn sm ghost", type: "button", title: "A file in the shape this input reads, filled with an example", onclick: () => { const [name, text, mime] = templateFile(k, example, fmts); saveBlob(new Blob([text], { type: mime }), name); } }, "Download a template");
     return h("div", { class: "f" },
-      h("label", { class: "f" }, h("span", null, lbl, required ? h("span", { class: "muted" }, " " + required) : null, h("span", { class: "muted", style: "font-weight:400" }, " (" + names + ")")), desc ? h("span", { class: "xs muted", style: "font-weight:400" }, desc) : null, pick),
+      h("label", { class: "f" }, h("span", null, lbl, required ? h("span", { class: "muted" }, " " + required) : null, h("span", { class: "muted", style: "font-weight:400" }, " (" + names + ")")), described(desc, DESC_MAX), pick),
       h("div", { class: "row small", style: "gap:10px;flex-wrap:wrap" }, note, remove, h("button", { class: "btn sm ghost", type: "button", onclick: () => paste.classList.toggle("hidden") }, "or paste the text"), tpl), paste);
+  }
+  // A field's description on its form: whole when it is short; a long one ends at the end of a sentence or a word, never inside
+  // a word, and reads in full on hover. A list of the choices a select already offers is left to the select.
+  function brief(text, limit, choices) {
+    let t = String(text || "").replace(/\s+/g, " ").trim();
+    if (choices && choices.length && choices.every((c) => t.indexOf(String(c)) >= 0)) t = t.replace(/\s*One of: .*?(?=\s+Default: |$)/, "");
+    if (t.length <= limit) return t;
+    const cut = t.slice(0, limit + 1), stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("; ")), at = stop > limit * 0.5 ? stop : cut.lastIndexOf(" ");
+    return cut.slice(0, at > 0 ? at : limit).replace(/[\s,;:.]+$/, "") + "\u2026";
+  }
+  function described(text, limit, choices) {   // the description under a field's name
+    if (!text) return null;
+    const shown = brief(text, limit, choices), whole = String(text).replace(/\s+/g, " ").trim();
+    return h("span", { class: "xs muted", style: "font-weight:400", title: shown.slice(-1) === "\u2026" ? whole : null }, shown);
   }
   function schemaFields(props, required, values, onChange, schema) {
     const req = new Set(required || []), defs = (schema && schema.$defs) || {}, min = (schema && schema["x-minimum"]) || [];
@@ -1051,14 +1285,14 @@
       const type = kind(p), init = values[k] !== undefined ? values[k] : p.default, choices = choicesOf(p);
       const set = (v) => { if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) delete values[k]; else values[k] = v; if (k === "action") showFor(); if (onChange) onChange(); };
       let input;
-      if (FILE_INPUTS[k] && type === "string") return fileField(k, k, p.description ? String(p.description).slice(0, 140) : FILE_INPUTS[k][1], values, onChange, need(k));
-      if (p["x-file"]) return fileField(k, k, p.description ? String(p.description).slice(0, 320) : "", values, onChange, need(k), p["x-file"], (p.examples || [])[0]);
+      if (FILE_INPUTS[k] && type === "string") return fileField(k, k, p.description || FILE_INPUTS[k][1], values, onChange, need(k));
+      if (p["x-file"]) return fileField(k, k, p.description || "", values, onChange, need(k), p["x-file"], (p.examples || [])[0]);
       if (choices) { input = h("select", { onchange: (e) => set(e.target.value || undefined) }, h("option", { value: "" }, "not set"), choices.map((c) => h("option", { value: c }, String(c).replace(/_/g, " ")))); input.value = none(init) ? "" : String(init); }
       else if (type === "boolean") { input = h("input", { type: "checkbox", checked: !!init, onchange: (e) => set(e.target.checked) }); if (!none(init)) values[k] = !!init; }
       else if (type === "array" || type === "object" || open(p)) { input = h("textarea", { style: "min-height:60px", placeholder: open(p) ? "JSON, or plain text" : "", oninput: (e) => { const v = e.target.value.trim(); if (!v) return set(undefined); try { set(JSON.parse(v)); } catch (err) { set(type === "array" ? v.split(",").map((x) => x.trim()).filter(Boolean) : v); } } }); input.value = none(init) ? "" : typeof init === "string" ? init : JSON.stringify(init, null, 1); }
       else if (long(k, p) && type === "string") { input = h("textarea", { style: "min-height:70px;font-family:var(--font);font-size:13px", oninput: (e) => set(e.target.value.trim() || undefined) }); input.value = none(init) ? "" : String(init); }
       else { input = h("input", { type: type === "number" || type === "integer" ? "number" : "text", oninput: (e) => { const v = e.target.value.trim(); set(v === "" ? undefined : (type === "number" || type === "integer") ? Number(v) : v); } }); input.value = none(init) ? "" : String(init); }
-      return h("label", { class: "f" }, h("span", null, k, need(k) ? h("span", { class: "muted" }, " " + need(k)) : null), p.description ? h("span", { class: "xs muted", style: "font-weight:400" }, String(p.description).slice(0, choices ? 320 : 140)) : null, input);
+      return h("label", { class: "f" }, h("span", null, k, need(k) ? h("span", { class: "muted" }, " " + need(k)) : null), described(p.description, DESC_MAX, choices), input);
     }
   }
   // what a result rests on, said next to it: the basis of its figures, a dry run, what was read and what would sharpen it
@@ -1122,11 +1356,13 @@
         try {
           const r = await api("/agents/" + encodeURIComponent(id) + "/run", { body: { inputs } });
           clear(out).append(h("div", { class: "panel stack", style: "margin-top:10px" },
-            h("div", { class: "row" }, h("span", { class: "chip " + (lampOf(r.status) || "") }, label(r.status)), h("span", null, r.summary || ""), r.run_id ? h("a", { class: "right small", href: "#/runs/" + encodeURIComponent(r.run_id) }, "Open as a run") : null),
+            h("div", { class: "row" }, h("span", { class: "chip " + (lampOf(r.status) || "") }, label(r.status)), h("span", null, r.summary || "")),
             r.error ? h("div", { class: "notice bad" }, r.error) : null,
             groundsOf(r),
             (r.provenance && r.provenance.degraded_reasons || []).length ? h("div", { class: "notice warn small" }, r.provenance.degraded_reasons.join("; ")) : null,
             (r.warnings || []).length ? h("div", { class: "notice warn small" }, r.warnings.join("; ")) : null,
+            findingsOf(r),
+            vizOf(r.output),
             (r.artifacts || []).length ? h("div", { class: "files" }, r.artifacts.map((f) => { const rel = String(f.path || "").replace(/^[^/]+\//, ""), name = rel.split("/").pop(); return h("div", { class: "f" }, h("div", null, h("div", { class: "strong small" }, name), h("div", { class: "xs muted" }, f.description || f.mime)), h("div", { class: "row" }, h("button", { class: "btn sm", type: "button", onclick: () => preview(rel, f.mime, name, r.run_id, $("#agent-preview")) }, "Preview"), h("button", { class: "btn sm", type: "button", onclick: () => download(rel, name, r.run_id) }, "Download"))); })) : null,
             h("div", { class: "preview", id: "agent-preview" }),
             (r.pending_actions || []).length ? h("div", { class: "notice warn small" }, r.pending_actions.length + " action(s) proposed and held: " + r.pending_actions.map((x) => x.summary).join("; ") + ". Approve from the run page.") : null,

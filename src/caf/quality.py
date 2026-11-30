@@ -25,6 +25,8 @@ from .packs.model import BASES, Pack, PackAction, PackAgent, load_packs
 STANDING = {
     "calculates": "Calculates in code. Refuses when the inputs do not carry the calculation; nothing stands in for it.",
     "calculates_or_stands_in": "Calculates in code; if the code fails a model stands in and the result is marked as its judgement.",
+    "calculates_given_data": "Calculates in code on the data it is given. Without that data a model serves it as each action declares: it reports "
+                             "only the figures handed to it, and an action that acts is a dry run.",
     "writes_checked": "Written by the model from what it is given; the arithmetic in it is checked by code.",
     "writes": "Written by the model from what it is given. Its content is authored, not measured.",
     "judges": "The model's assessment of what it is given, labelled as one.",
@@ -55,6 +57,8 @@ def standing(agent: PackAgent) -> str:
     if bases == {"outside"}:
         return "hands_over"
     if agent.code:
+        if not agent.code_only and bases & {"measured", "executed"}:   # an engine under an agent that is otherwise modelled
+            return "calculates_given_data"
         return "calculates" if agent.code_only else "calculates_or_stands_in"
     if bases <= {"executed"} or (agent.needs_home and "executed" in bases):
         return "plans"
